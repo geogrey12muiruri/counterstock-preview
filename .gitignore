@@ -1,0 +1,41 @@
+# Dependencies
+node_modules
+.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Next.js / build
+.next
+out
+build
+dist
+*.tsbuildinfo
+next-env.d.ts
+
+# Env / secrets
+.env
+.env*.local
+!.env.example
+
+# Prisma
+prisma/*.db
+prisma/*.db-journal
+
+# Debug / OS
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+*.pem
+
+# IDE / test
+.idea
+.vscode
+coverage
+
+# Vercel
+.vercel

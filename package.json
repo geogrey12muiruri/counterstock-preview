@@ -1,0 +1,70 @@
+{
+  "name": "bkg-stock-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Counterstock — till, inventory & commerce for small multi-shop retailers",
+  "scripts": {
+    "dev": "next dev --turbopack",
+    "dev:up": "bash scripts/dev-up.sh",
+    "dev:up:seed": "bash scripts/dev-up.sh --seed",
+    "dev:down": "bash scripts/dev-down.sh",
+    "build": "prisma generate && prisma migrate deploy && next build",
+    "start": "next start",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:pos:pg": "REQUIRE_POS_PG=1 vitest run server/pos/pos-checkout.idempotency.postgres.test.ts",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio",
+    "db:seed": "prisma db seed",
+    "stripe:bootstrap": "tsx scripts/stripe-bootstrap.ts",
+    "demo:reset": "SEED_MODE=explore prisma migrate reset --force",
+    "demo:reset:explore": "SEED_MODE=explore prisma migrate reset --force",
+    "demo:reset:empty": "SEED_MODE=empty prisma migrate reset --force",
+    "demo:reset:client": "SEED_MODE=client prisma migrate reset --force",
+    "db:seed:client": "SEED_MODE=client prisma db seed",
+    "postinstall": "prisma generate"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "barcode-detector": "^3.2.3",
+    "bcryptjs": "^3.0.2",
+    "clsx": "^2.1.1",
+    "framer-motion": "^13.4.0",
+    "jose": "^6.0.11",
+    "next": "^15.5.2",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "resend": "^4.8.0",
+    "stripe": "^22.6.2",
+    "tailwind-merge": "^3.3.1",
+    "three": "^0.186.0",
+    "xlsx": "^0.18.5",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@next/eslint-plugin-next": "^15.5.2",
+    "@tailwindcss/postcss": "^4.1.12",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.17.2",
+    "@types/react": "^19.1.10",
+    "@types/react-dom": "^19.1.7",
+    "@types/three": "^0.186.0",
+    "eslint": "^9.33.0",
+    "prisma": "^6.19.0",
+    "tailwindcss": "^4.1.12",
+    "tsx": "^4.20.4",
+    "typescript": "^5.9.2",
+    "typescript-eslint": "^8.40.0",
+    "vitest": "^3.2.4"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

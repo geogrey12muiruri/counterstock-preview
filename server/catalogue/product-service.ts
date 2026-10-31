@@ -1,0 +1,517 @@
+import type {
+  ProductStatus,
+  ProductType,
+  TrackingPolicy,
+} from "@prisma/client";
+import { prisma } from "@/server/db/client";
+import type { PolicyUser } from "@/lib/rbac";
+import { isProductMetadataEditable } from "@/server/catalogue/lifecycle";
+import { generateSkuCodeFromName } from "@/server/catalogue/sku-normalize";
+import { normalizeProductDisplayName } from "@/lib/catalogue/display-name";
+import type {
+  CreateProductBody,
+  UpdateProductBody,
+} from "@/lib/validations/catalogue";
+import { loadCategoryInOrganization } from "@/server/catalogue/catalogue-access";
+import { resolveCatalogueContext } from "@/server/catalogue/catalogue-context";
+import {
+  catalogueFail,
+  type CatalogueFailure,
+} from "@/server/catalogue/catalogue-errors";
+import {
+  describeBlockers,
+  loadSkuOpenWork,
+  typeChangeBlockers,
+} from "@/server/catalogue/product-open-work";
+import {
+  skuHasFractionalBalances,
+  skuHasFractionalOpenLineQuantities,
+} from "@/server/catalogue/quantity-policy";
+import { lockSkusForUpdate } from "@/server/catalogue/sku-lock";
+import { findUsedSkuIds, isSkuUsed } from "@/server/catalogue/sku-usage";
+
+export type ProductListRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  brand: string | null;
+  unitLabel: string | null;
+  quantityMode: "discrete" | "measured";
+  type: ProductType;
+  status: ProductStatus;
+  categoryId: string | null;
+  categoryName: string | null;
+  trackingPolicy: TrackingPolicy;
+  /** Compatibility field, always `type === "stocked"`; removed with the column (M15). */
+  isStockable: boolean;
+  isSellable: boolean;
+  isPurchasable: boolean;
+  skuId: string;
+  skuCode: string;
+  /** The SKU has stock or document usage; its code can no longer change. */
+  skuLocked: boolean;
+  storeEnabled: boolean | null;
+  salesEnabled: boolean | null;
+  purchasingEnabled: boolean | null;
+};
+
+function isUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code: string }).code === "P2002"
+  );
+}
+
+async function allocateSkuCode(
+  organizationId: string,
+  preferred?: string,
+  name?: string,
+): Promise<string> {
+  if (preferred) {
+    const clash = await prisma.sku.findFirst({
+      where: { organizationId, code: preferred },
+    });
+    if (clash) {
+      throw Object.assign(new Error("SKU_CLASH"), { code: "SKU_CLASH" });
+    }
+    return preferred;
+  }
+
+  const baseName = name ?? "ITEM";
+  for (let i = 0; i < 8; i++) {
+    const salt =
+      i === 0 ? "" : Math.random().toString(36).slice(2, 6).toUpperCase();
+    const code = generateSkuCodeFromName(baseName, salt);
+    const clash = await prisma.sku.findFirst({
+      where: { organizationId, code },
+    });
+    if (!clash) return code;
+  }
+  return generateSkuCodeFromName(baseName, Date.now().toString(36).toUpperCase());
+}
+
+export async function listProducts(
+  actor: PolicyUser,
+  opts: {
+    storeId: string;
+    showAll?: boolean;
+  },
+): Promise<{ ok: true; products: ProductListRow[] } | CatalogueFailure> {
+  const ctx = await resolveCatalogueContext(actor, {
+    storeId: opts.storeId,
+    need: "catalog.read",
+  });
+  if (!ctx.ok) return ctx;
+
+  const organizationId = ctx.organizationId;
+
+  const products = await prisma.product.findMany({
+    where: {
+      organizationId,
+      ...(opts.showAll
+        ? {}
+        : {
+            storeConfigs: {
+              some: { storeId: opts.storeId, enabled: true },
+            },
+          }),
+    },
+    orderBy: [{ name: "asc" }],
+    include: {
+      category: { select: { name: true } },
+      sku: true,
+      storeConfigs: {
+        where: { storeId: opts.storeId },
+        take: 1,
+      },
+    },
+  });
+
+  const usedSkuIds = await findUsedSkuIds(
+    prisma,
+    products.flatMap((p) => (p.sku ? [p.sku.id] : [])),
+  );
+
+  return {
+    ok: true,
+    products: products
+      .filter((p) => p.sku)
+      .map((p) => {
+        const cfg = p.storeConfigs[0] ?? null;
+        return {
+          id: p.id,
+          name: p.name,
+          description: p.description,
+          brand: p.brand,
+          unitLabel: p.unitLabel,
+          quantityMode: p.quantityMode,
+          type: p.type,
+          status: p.status,
+          categoryId: p.categoryId,
+          categoryName: p.category?.name ?? null,
+          trackingPolicy: p.trackingPolicy,
+          isStockable: p.type === "stocked",
+          isSellable: p.isSellable,
+          isPurchasable: p.isPurchasable,
+          skuId: p.sku!.id,
+          skuCode: p.sku!.code,
+          skuLocked: usedSkuIds.has(p.sku!.id),
+          storeEnabled: cfg ? cfg.enabled : null,
+          salesEnabled: cfg ? cfg.salesEnabled : null,
+          purchasingEnabled: cfg ? cfg.purchasingEnabled : null,
+        };
+      }),
+  };
+}
+
+export async function createProduct(
+  actor: PolicyUser,
+  input: CreateProductBody,
+): Promise<{ ok: true; product: ProductListRow } | CatalogueFailure> {
+  const ctx = await resolveCatalogueContext(actor, {
+    storeId: input.storeId,
+    need: "catalog.write",
+  });
+  if (!ctx.ok) return ctx;
+
+  const organizationId = ctx.organizationId;
+  const enableStoreId = input.enableForStore ? input.storeId : null;
+
+  if (input.categoryId) {
+    const cat = await loadCategoryInOrganization(
+      input.categoryId,
+      organizationId,
+    );
+    if (!cat) {
+      return catalogueFail(400, "CATEGORY_NOT_FOUND", "Category not found.");
+    }
+    if (cat.status === "archived") {
+      return catalogueFail(400, "CATEGORY_ARCHIVED", "Category is archived.");
+    }
+  }
+
+  let skuCode: string;
+  const displayName = normalizeProductDisplayName(input.name);
+  try {
+    skuCode = await allocateSkuCode(organizationId, input.skuCode, displayName);
+  } catch (e) {
+    if ((e as { code?: string }).code === "SKU_CLASH") {
+      return catalogueFail(409, "SKU_CODE_TAKEN", "SKU code already in use.");
+    }
+    return catalogueFail(500, "INTERNAL_ERROR", "Could not allocate SKU.");
+  }
+
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      const product = await tx.product.create({
+        data: {
+          organizationId,
+          name: displayName,
+          description: input.description ?? null,
+          brand: input.brand ? input.brand : null,
+          unitLabel: input.unitLabel ? input.unitLabel : null,
+          quantityMode: input.quantityMode ?? "discrete",
+          type: input.type,
+          categoryId: input.categoryId ?? null,
+          trackingPolicy: input.trackingPolicy,
+          isStockable: input.isStockable,
+          isSellable: input.isSellable,
+          isPurchasable: input.isPurchasable,
+          status: "draft",
+          sku: {
+            create: { code: skuCode },
+          },
+          ...(enableStoreId
+            ? {
+                storeConfigs: {
+                  create: {
+                    storeId: enableStoreId,
+                    enabled: true,
+                    salesEnabled: true,
+                    purchasingEnabled: true,
+                  },
+                },
+              }
+            : {}),
+        },
+        include: {
+          category: { select: { name: true } },
+          sku: true,
+          storeConfigs: { where: { storeId: input.storeId }, take: 1 },
+        },
+      });
+      return product;
+    });
+
+    const cfg = created.storeConfigs[0] ?? null;
+
+    return {
+      ok: true,
+      product: {
+        id: created.id,
+        name: created.name,
+        description: created.description,
+        brand: created.brand,
+        unitLabel: created.unitLabel,
+        quantityMode: created.quantityMode,
+        type: created.type,
+        status: created.status,
+        categoryId: created.categoryId,
+        categoryName: created.category?.name ?? null,
+        trackingPolicy: created.trackingPolicy,
+        isStockable: created.type === "stocked",
+        isSellable: created.isSellable,
+        isPurchasable: created.isPurchasable,
+        skuId: created.sku!.id,
+        skuCode: created.sku!.code,
+        skuLocked: false,
+        storeEnabled: cfg?.enabled ?? null,
+        salesEnabled: cfg?.salesEnabled ?? null,
+        purchasingEnabled: cfg?.purchasingEnabled ?? null,
+      },
+    };
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      return catalogueFail(409, "SKU_CODE_TAKEN", "SKU code already in use.");
+    }
+    return catalogueFail(500, "INTERNAL_ERROR", "Could not create product.");
+  }
+}
+
+export async function updateProduct(
+  actor: PolicyUser,
+  productId: string,
+  input: UpdateProductBody,
+): Promise<{ ok: true; product: ProductListRow } | CatalogueFailure> {
+  const ctx = await resolveCatalogueContext(actor, {
+    storeId: input.storeId,
+    need: "catalog.write",
+  });
+  if (!ctx.ok) return ctx;
+
+  const organizationId = ctx.organizationId;
+  const existing = await prisma.product.findFirst({
+    where: { id: productId, organizationId },
+    include: { sku: true },
+  });
+  if (!existing || !existing.sku) {
+    return catalogueFail(404, "PRODUCT_NOT_FOUND", "Product not found.");
+  }
+  if (!isProductMetadataEditable(existing.status)) {
+    return catalogueFail(
+      400,
+      "PRODUCT_NOT_EDITABLE",
+      `Cannot edit product metadata while status is ${existing.status}.`,
+    );
+  }
+
+  if (input.categoryId) {
+    const cat = await loadCategoryInOrganization(
+      input.categoryId,
+      organizationId,
+    );
+    if (!cat) {
+      return catalogueFail(400, "CATEGORY_NOT_FOUND", "Category not found.");
+    }
+    if (cat.status === "archived") {
+      return catalogueFail(400, "CATEGORY_ARCHIVED", "Category is archived.");
+    }
+  }
+
+  const skuId = existing.sku.id;
+  try {
+    return await prisma.$transaction(async (tx) => {
+      // Same lock as lifecycle (Sku → Product): status and type are re-read
+      // under it, and a type change cannot interleave with stock or commitments.
+      await lockSkusForUpdate(tx, [skuId]);
+      const current = await tx.product.findUniqueOrThrow({
+        where: { id: productId },
+        select: {
+          status: true,
+          type: true,
+          trackingPolicy: true,
+          quantityMode: true,
+        },
+      });
+      if (!isProductMetadataEditable(current.status)) {
+        return catalogueFail(
+          400,
+          "PRODUCT_NOT_EDITABLE",
+          `Cannot edit product metadata while status is ${current.status}.`,
+        );
+      }
+
+      const nextType = input.type ?? current.type;
+      const isStockable = nextType === "stocked";
+      if (input.isStockable !== undefined && input.isStockable !== isStockable) {
+        return catalogueFail(
+          400,
+          "VALIDATION_FAILED",
+          "isStockable is derived from type and cannot contradict it.",
+        );
+      }
+      if (nextType !== current.type) {
+        const work = await loadSkuOpenWork(tx, organizationId, [skuId]);
+        const blockers = typeChangeBlockers(work, current.type, nextType);
+        if (blockers.length > 0) {
+          return catalogueFail(
+            409,
+            "TYPE_CHANGE_BLOCKED",
+            `Cannot change type to ${nextType}: ${describeBlockers(work, blockers)}.`,
+            { blockers, ...work },
+          );
+        }
+      }
+
+      const nextQuantityMode = input.quantityMode ?? current.quantityMode;
+      // measured → discrete: never mutate or round existing stock. Block when
+      // any balance or open document line would violate the discrete invariant.
+      if (
+        current.quantityMode === "measured" &&
+        nextQuantityMode === "discrete"
+      ) {
+        const [fractionalBalances, fractionalOpenLines] = await Promise.all([
+          skuHasFractionalBalances(tx, organizationId, [skuId]),
+          skuHasFractionalOpenLineQuantities(tx, organizationId, [skuId]),
+        ]);
+        if (fractionalBalances || fractionalOpenLines) {
+          return catalogueFail(
+            409,
+            "QUANTITY_MODE_CHANGE_BLOCKED",
+            "Cannot switch to whole-unit selling while fractional stock or open document quantities exist. Clear or adjust those quantities first; balances are not rounded automatically.",
+            {
+              fractionalBalances,
+              fractionalOpenLines,
+              from: current.quantityMode,
+              to: nextQuantityMode,
+            },
+          );
+        }
+      }
+
+      const trackingPolicy = isStockable
+        ? (input.trackingPolicy ?? current.trackingPolicy)
+        : "none";
+
+      const updated = await tx.product.update({
+        where: { id: productId },
+        data: {
+          ...(input.name !== undefined
+            ? { name: normalizeProductDisplayName(input.name) }
+            : {}),
+          ...(input.description !== undefined
+            ? { description: input.description }
+            : {}),
+          ...(input.brand !== undefined ? { brand: input.brand } : {}),
+          ...(input.unitLabel !== undefined ? { unitLabel: input.unitLabel } : {}),
+          ...(input.quantityMode !== undefined
+            ? { quantityMode: input.quantityMode }
+            : {}),
+          type: nextType,
+          ...(input.categoryId !== undefined
+            ? { categoryId: input.categoryId }
+            : {}),
+          trackingPolicy,
+          isStockable,
+          ...(input.isSellable !== undefined
+            ? { isSellable: input.isSellable }
+            : {}),
+          ...(input.isPurchasable !== undefined
+            ? { isPurchasable: input.isPurchasable }
+            : {}),
+        },
+        include: {
+          category: { select: { name: true } },
+          sku: true,
+        },
+      });
+
+      return {
+        ok: true as const,
+        product: {
+          id: updated.id,
+          name: updated.name,
+          description: updated.description,
+          brand: updated.brand,
+          unitLabel: updated.unitLabel,
+          quantityMode: updated.quantityMode,
+          type: updated.type,
+          status: updated.status,
+          categoryId: updated.categoryId,
+          categoryName: updated.category?.name ?? null,
+          trackingPolicy: updated.trackingPolicy,
+          isStockable: updated.type === "stocked",
+          isSellable: updated.isSellable,
+          isPurchasable: updated.isPurchasable,
+          skuId: updated.sku!.id,
+          skuCode: updated.sku!.code,
+          skuLocked: await isSkuUsed(tx, updated.sku!.id),
+          storeEnabled: null,
+          salesEnabled: null,
+          purchasingEnabled: null,
+        },
+      };
+    });
+  } catch {
+    return catalogueFail(500, "INTERNAL_ERROR", "Could not update product.");
+  }
+}
+
+export async function changeSkuCode(
+  actor: PolicyUser,
+  productId: string,
+  input: { storeId: string; code: string },
+): Promise<{ ok: true; skuCode: string } | CatalogueFailure> {
+  const ctx = await resolveCatalogueContext(actor, {
+    storeId: input.storeId,
+    need: "catalog.write",
+  });
+  if (!ctx.ok) return ctx;
+
+  const organizationId = ctx.organizationId;
+  const code = input.code;
+  const product = await prisma.product.findFirst({
+    where: { id: productId, organizationId },
+    include: { sku: true },
+  });
+  if (!product?.sku) {
+    return catalogueFail(404, "PRODUCT_NOT_FOUND", "Product not found.");
+  }
+  const skuId = product.sku.id;
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await lockSkusForUpdate(tx, [skuId]);
+
+      const current = await tx.product.findUniqueOrThrow({
+        where: { id: productId },
+        select: { status: true },
+      });
+      if (current.status !== "draft" && current.status !== "active") {
+        return catalogueFail(
+          400,
+          "PRODUCT_NOT_EDITABLE",
+          "SKU can only be changed while product is draft or active.",
+        );
+      }
+
+      if (await isSkuUsed(tx, skuId)) {
+        return catalogueFail(
+          409,
+          "SKU_CODE_LOCKED",
+          "This SKU code is locked because it has been used in stock or documents.",
+        );
+      }
+
+      await tx.sku.update({ where: { id: skuId }, data: { code } });
+      return { ok: true as const, skuCode: code };
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      return catalogueFail(409, "SKU_CODE_TAKEN", "SKU code already in use.");
+    }
+    return catalogueFail(400, "SKU_CODE_INVALID", "Could not change SKU.");
+  }
+}

@@ -1,0 +1,891 @@
+// Prisma schema — BKG Stock (Postgres)
+// Login roles (legacy): admin, user. client/supplier reserved for future portals.
+// Tenant boundary: Organization → Store + Catalogue (Category/Product/Sku).
+// Supplier & Customer are data records, not accounts.
+
+generator client {
+  provider      = "prisma-client-js"
+  // native = local Linux; rhel = Vercel serverless (AWS Lambda)
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  // Neon: use pooler for app; unpooled host (no -pooler) for migrate
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  admin
+  user
+  client
+  supplier
+}
+
+/// Platform-only. Null for all customer users. Never set on public signup.
+enum PlatformRole {
+  PLATFORM_ADMIN
+}
+
+enum StoreMemberRole {
+  owner
+  operator
+}
+
+enum WarehouseType {
+  main
+  satellite
+  transit
+  other
+}
+
+enum ProductStatus {
+  draft
+  active
+  inactive
+  discontinued
+  archived
+}
+
+enum ProductType {
+  stocked
+  non_stocked
+}
+
+/// Sell/stock quantity behaviour (Phase 2). Sell unit remains aligned with stock unit.
+enum QuantityMode {
+  discrete
+  measured
+}
+
+/// Retail / supplier barcode symbology hint (not a hard validation gate).
+enum BarcodeSymbology {
+  EAN_13
+  EAN_8
+  UPC_A
+  CODE_128
+  OTHER
+}
+
+/// How a barcode association was registered.
+enum BarcodeSource {
+  MANUAL
+  CAMERA
+  SCANNER
+  IMPORT
+}
+
+enum TrackingPolicy {
+  none
+  lot
+  serial
+}
+
+enum CategoryStatus {
+  active
+  archived
+}
+
+/// Commercial plan key (platform-defined). Used by Subscription.
+enum BillingPlan {
+  free
+  standard
+  business
+}
+
+enum OrganizationStatus {
+  /// Self-serve org awaiting owner email verification.
+  pending
+  active
+  suspended
+}
+
+/// Account lifecycle — workspace access requires `active`.
+enum UserStatus {
+  pending_verification
+  active
+  disabled
+}
+
+/// Unified auth tokens (email verification + password reset).
+enum AuthTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum OrganizationMemberRole {
+  OWNER
+  ADMIN
+  OPERATOR
+}
+
+enum OrganizationMemberStatus {
+  active
+  disabled
+}
+
+enum SubscriptionStatus {
+  active
+  trialing
+  past_due
+  canceled
+  expired
+}
+
+/// Customer / tenant — security + billing boundary.
+model Organization {
+  id        String             @id @default(cuid())
+  name      String
+  status    OrganizationStatus @default(active)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  members      OrganizationMember[]
+  subscription Subscription?
+  stores       Store[]
+  categories   Category[]
+  products     Product[]
+  skus         Sku[]
+  barcodes     ProductBarcode[]
+}
+
+/// User ↔ Organization. Authority lives here (not on StoreMember).
+model OrganizationMember {
+  id             String                   @id @default(cuid())
+  organizationId String
+  userId         String
+  role           OrganizationMemberRole
+  status         OrganizationMemberStatus @default(active)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@index([organizationId])
+}
+
+/// One subscription per Organization (Phase 1). Free is an explicit row.
+model Subscription {
+  id                   String             @id @default(cuid())
+  organizationId       String             @unique
+  plan                 BillingPlan        @default(free)
+  status               SubscriptionStatus @default(active)
+  trialEndsAt          DateTime?
+  stripeCustomerId     String?            @unique
+  stripeSubscriptionId String?            @unique
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id                   String        @id @default(cuid())
+  email                String        @unique
+  name                 String
+  passwordHash         String?
+  role                 Role          @default(user)
+  /// Legacy login Role enum — NOT organization authority (Slice 5).
+  /// Organization authorization uses OrganizationMember.role.
+  /// Platform authority uses platformRole.
+  /// Kept for schema compatibility / seed; never trust for tenant authz.
+  image                String?
+  /// Account lifecycle. Workspace access requires `active`.
+  status               UserStatus    @default(active)
+  /// Set when email verification completes (or grandfathered for legacy users).
+  emailVerifiedAt      DateTime?
+  /// Incremented to invalidate all outstanding JWTs (Slice 2).
+  sessionVersion       Int           @default(0)
+  /// Platform-only. Null for customers. Never assigned on public signup.
+  /// Separate from OrganizationMember.role (Slice 5).
+  platformRole         PlatformRole?
+  /// Legacy compatibility only — NOT an entitlement authority.
+  /// Source of truth: Organization.Subscription.
+  plan                 BillingPlan   @default(free)
+  /// Legacy Stripe ids — prefer Subscription.stripe* (Organization-owned).
+  stripeCustomerId     String?       @unique
+  stripeSubscriptionId String?       @unique
+  /// Legacy Stripe status string — prefer Subscription.status.
+  subscriptionStatus   String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  authTokens               AuthToken[]
+  identities               UserIdentity[]
+  organizationMemberships  OrganizationMember[]
+  storeMemberships         StoreMember[]
+  storesCreated            Store[]              @relation("StoreCreatedBy")
+  stockMovements           StockMovement[]      @relation("StockMovementCreatedBy")
+  transfersCreated         StockTransfer[]      @relation("TransferCreatedBy")
+  transfersShipped         StockTransfer[]      @relation("TransferShippedBy")
+  transfersReceived        StockTransfer[]      @relation("TransferReceivedBy")
+  transfersCancelled       StockTransfer[]      @relation("TransferCancelledBy")
+  salesOrdersCreated       SalesOrder[]         @relation("SalesOrderCreatedBy")
+  salesOrdersConfirmed     SalesOrder[]         @relation("SalesOrderConfirmedBy")
+  salesOrdersFulfilled     SalesOrder[]         @relation("SalesOrderFulfilledBy")
+  salesOrdersCancelled     SalesOrder[]         @relation("SalesOrderCancelledBy")
+  purchaseOrdersCreated    PurchaseOrder[]      @relation("PurchaseOrderCreatedBy")
+  purchaseOrdersOrdered    PurchaseOrder[]      @relation("PurchaseOrderOrderedBy")
+  purchaseOrdersCancelled  PurchaseOrder[]      @relation("PurchaseOrderCancelledBy")
+  purchaseReceiptsReceived PurchaseReceipt[]    @relation("PurchaseReceiptReceivedBy")
+}
+
+/// Hashed one-time tokens (email verification, password reset).
+/// Raw tokens are never stored — only SHA-256 hashes.
+model AuthToken {
+  id         String        @id @default(cuid())
+  userId     String
+  type       AuthTokenType
+  tokenHash  String        @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@index([expiresAt])
+}
+
+/// External authentication identity (Slice 6). Establishes who authenticated —
+/// never organization role, store access, platform authority, or entitlements.
+enum IdentityProvider {
+  google
+}
+
+model UserIdentity {
+  id                    String           @id @default(cuid())
+  userId                String
+  provider              IdentityProvider
+  /// Opaque stable subject from the provider (e.g. Google `sub`).
+  providerAccountId     String
+  providerEmail         String?
+  providerEmailVerified Boolean          @default(false)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@index([providerEmail])
+}
+
+/// Short-lived OAuth CSRF/PKCE state (single-use).
+model OAuthState {
+  id           String    @id @default(cuid())
+  stateHash    String    @unique
+  codeVerifier String
+  /// "login" | "link"
+  mode         String
+  userId       String?
+  returnPath   String?
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([expiresAt])
+}
+
+model Store {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  code           String?
+  status         String       @default("active")
+  createdById    String
+  createdBy      User         @relation("StoreCreatedBy", fields: [createdById], references: [id])
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  members        StoreMember[]
+  warehouses     Warehouse[]
+  suppliers      Supplier[]
+  customers      Customer[]
+  salesOrders    SalesOrder[]
+  purchaseOrders PurchaseOrder[]
+  productConfigs ProductStoreConfiguration[]
+  importMappings CatalogueImportMappingProfile[]
+  skuSellPrices  StoreSkuSellPrice[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, code])
+  @@index([organizationId])
+}
+
+model StoreMember {
+  id         String          @id @default(cuid())
+  storeId    String
+  userId     String
+  /// Legacy column — not an authorization authority (org role + assignment only).
+  memberRole StoreMemberRole @default(operator)
+  createdAt  DateTime        @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, userId])
+  @@index([userId])
+}
+
+/// Physical stock location under a store (warehouse logistics focus).
+model Warehouse {
+  id             String        @id @default(cuid())
+  storeId        String
+  /// Denormalized Store.organizationId. Nullable until the Release 2 contract (M6).
+  organizationId String?
+  name           String
+  code           String?
+  type           WarehouseType @default(main)
+  address        String?
+  status         String        @default("active")
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  inventoryBalances InventoryBalance[]
+  stockMovements    StockMovement[]
+  transfersFrom     StockTransfer[]    @relation("TransferFromWarehouse")
+  transfersTo       StockTransfer[]    @relation("TransferToWarehouse")
+  salesOrders       SalesOrder[]
+  purchaseOrders    PurchaseOrder[]
+
+  @@unique([id, storeId])
+  @@unique([storeId, name])
+  @@index([storeId])
+  @@index([organizationId])
+}
+
+/// Vendor master — record only (not a login user).
+model Supplier {
+  id        String   @id @default(cuid())
+  storeId   String
+  name      String
+  email     String?
+  phone     String?
+  notes     String?
+  status    String   @default("active")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  store          Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  purchaseOrders PurchaseOrder[]
+
+  @@index([storeId])
+  @@index([storeId, status])
+}
+
+/// Buyer / client company or person — record only (not a login user).
+model Customer {
+  id        String   @id @default(cuid())
+  storeId   String
+  name      String
+  email     String?
+  phone     String?
+  notes     String?
+  status    String   @default("active")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  store       Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  salesOrders SalesOrder[]
+
+  @@index([storeId])
+  @@index([storeId, status])
+}
+
+/// Catalogue category — organization-scoped hierarchy via parentId.
+model Category {
+  id             String         @id @default(cuid())
+  organizationId String
+  name           String
+  parentId       String?
+  parent         Category?      @relation("CategoryTree", fields: [parentId, organizationId], references: [id, organizationId])
+  children       Category[]     @relation("CategoryTree")
+  status         CategoryStatus @default(active)
+  sortOrder      Int            @default(0)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  products       Product[]
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([parentId])
+  @@index([status])
+  @@index([organizationId, parentId])
+}
+
+/// Organization catalogue product — stores configure via ProductStoreConfiguration.
+model Product {
+  id             String         @id @default(cuid())
+  organizationId String
+  name           String
+  description    String?
+  /// Optional manufacturer / brand for retail catalogue display.
+  brand          String?
+  /// Display label for the stock/sell unit (e.g. pcs, m, box). No conversion.
+  unitLabel      String?
+  /// discrete = whole units only; measured = up to 4 decimal places.
+  quantityMode   QuantityMode   @default(discrete)
+  type           ProductType    @default(stocked)
+  status         ProductStatus  @default(draft)
+  categoryId     String?
+  category       Category?      @relation(fields: [categoryId, organizationId], references: [id, organizationId])
+  trackingPolicy TrackingPolicy @default(none)
+  /// Derived from type. DB CHECK (M8b): isStockable = (type = 'stocked'). Dropped in M15.
+  isStockable    Boolean        @default(true)
+  isSellable     Boolean        @default(true)
+  isPurchasable  Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  sku          Sku?
+  storeConfigs ProductStoreConfiguration[]
+  organization Organization                @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId])
+  @@index([status])
+  @@index([categoryId])
+  @@index([organizationId, name])
+}
+
+/// First-class SKU identity (Phase 1: exactly one per Product). Org denormalized for integrity.
+model Sku {
+  id             String       @id @default(cuid())
+  organizationId String
+  productId      String
+  product        Product      @relation(fields: [productId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  code           String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  inventoryBalances  InventoryBalance[]
+  stockMovements     StockMovement[]
+  transferLines      StockTransferLine[]
+  salesOrderLines    SalesOrderLine[]
+  storeSellPrices    StoreSkuSellPrice[]
+  purchaseOrderLines PurchaseOrderLine[]
+  barcodes           ProductBarcode[]
+
+  @@unique([id, organizationId])
+  @@unique([productId])
+  @@unique([productId, organizationId])
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@index([code])
+}
+
+/// Alternate product identifiers (EAN/UPC/Code128/etc). Not a SKU code substitute.
+/// Multiple barcodes may point at one Sku; value is unique per organization.
+model ProductBarcode {
+  id             String           @id @default(cuid())
+  organizationId String
+  skuId          String
+  /// Normalized value used for lookup (trimmed; internal whitespace removed).
+  value          String
+  symbology      BarcodeSymbology @default(OTHER)
+  source         BarcodeSource    @default(MANUAL)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  sku          Sku          @relation(fields: [skuId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([organizationId, value])
+  @@unique([id, organizationId])
+  @@index([skuId])
+  @@index([organizationId, skuId])
+}
+
+/// Current stock state for one Warehouse × Sku (authoritative on-hand).
+/// Store scope is derived via Warehouse.storeId — no denormalized storeId.
+model InventoryBalance {
+  id               String   @id @default(cuid())
+  /// Expand (M5): nullable until the Release 2 contract (M7) adds NOT NULL + composite FKs.
+  organizationId   String?
+  warehouseId      String
+  skuId            String
+  quantityOnHand   Decimal  @db.Decimal(18, 4)
+  quantityReserved Decimal  @default(0) @db.Decimal(18, 4)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  sku       Sku       @relation(fields: [skuId], references: [id], onDelete: Restrict)
+
+  @@unique([warehouseId, skuId])
+  @@index([skuId])
+  @@index([warehouseId])
+}
+
+enum StockMovementType {
+  OPENING_STOCK
+  RECEIPT
+  ADJUSTMENT
+  TRANSFER_OUT
+  TRANSFER_IN
+  SALE
+}
+
+enum StockAdjustmentReason {
+  COUNT
+  DAMAGE
+  LOSS
+  FOUND
+  DATA_FIX
+  OTHER
+}
+
+enum StockTransferStatus {
+  DRAFT
+  IN_TRANSIT
+  COMPLETED
+  CANCELLED
+}
+
+enum SalesOrderStatus {
+  DRAFT
+  CONFIRMED
+  FULFILLED
+  CANCELLED
+}
+
+/// How the sale was captured — counter draft orders vs POS till checkout.
+enum SalesChannel {
+  COUNTER_ORDER
+  POS
+}
+
+enum PaymentMethod {
+  CASH
+  MOBILE_MONEY
+  CARD
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+/// Append-only stock ledger. quantityBefore/After are commit snapshots.
+model StockMovement {
+  id             String                 @id @default(cuid())
+  /// Expand (M5): nullable until the Release 2 contract (M7).
+  organizationId String?
+  warehouseId    String
+  skuId          String
+  movementType   StockMovementType
+  quantityDelta  Decimal                @db.Decimal(18, 4)
+  quantityBefore Decimal                @db.Decimal(18, 4)
+  quantityAfter  Decimal                @db.Decimal(18, 4)
+  reasonCode     StockAdjustmentReason?
+  notes          String?
+  referenceType  String?
+  referenceId    String?
+  createdById    String
+  createdAt      DateTime               @default(now())
+
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  sku       Sku       @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  createdBy User      @relation("StockMovementCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([warehouseId, skuId, createdAt])
+  @@index([skuId, createdAt])
+  @@index([createdById])
+  @@index([referenceType, referenceId])
+}
+
+/// Inter-warehouse stock transfer (same store). Lifecycle: DRAFT → IN_TRANSIT → COMPLETED.
+model StockTransfer {
+  id              String              @id @default(cuid())
+  /// Expand (M5): nullable until the Release 2 contract (M7).
+  organizationId  String?
+  /// Expand (M5): the store both warehouses belong to; nullable until M7.
+  storeId         String?
+  fromWarehouseId String
+  toWarehouseId   String
+  status          StockTransferStatus @default(DRAFT)
+  notes           String?
+  createdById     String
+  shippedAt       DateTime?
+  shippedById     String?
+  receivedAt      DateTime?
+  receivedById    String?
+  cancelledAt     DateTime?
+  cancelledById   String?
+  cancelReason    String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  fromWarehouse Warehouse           @relation("TransferFromWarehouse", fields: [fromWarehouseId], references: [id], onDelete: Restrict)
+  toWarehouse   Warehouse           @relation("TransferToWarehouse", fields: [toWarehouseId], references: [id], onDelete: Restrict)
+  createdBy     User                @relation("TransferCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  shippedBy     User?               @relation("TransferShippedBy", fields: [shippedById], references: [id], onDelete: Restrict)
+  receivedBy    User?               @relation("TransferReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  cancelledBy   User?               @relation("TransferCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  lines         StockTransferLine[]
+
+  @@index([fromWarehouseId, status])
+  @@index([toWarehouseId, status])
+  @@index([status, createdAt])
+  @@index([createdById])
+}
+
+model StockTransferLine {
+  id                String   @id @default(cuid())
+  /// Expand (M5): nullable until the Release 2 contract (M7).
+  organizationId    String?
+  transferId        String
+  skuId             String
+  quantityRequested Decimal  @db.Decimal(18, 4)
+  quantityShipped   Decimal? @db.Decimal(18, 4)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  transfer StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  sku      Sku           @relation(fields: [skuId], references: [id], onDelete: Restrict)
+
+  @@unique([transferId, skuId])
+  @@index([skuId])
+}
+
+/// Store sales order — DRAFT → CONFIRMED (reserve) → FULFILLED (issue) or CANCELLED.
+/// POS till sales land directly as FULFILLED with payment metadata (channel = POS).
+model SalesOrder {
+  id               String           @id @default(cuid())
+  /// Expand (M5): nullable until the Release 2 contract (M7).
+  organizationId   String?
+  storeId          String
+  warehouseId      String
+  customerId       String?
+  status           SalesOrderStatus @default(DRAFT)
+  channel          SalesChannel     @default(COUNTER_ORDER)
+  paymentMethod    PaymentMethod?
+  amountTendered   Decimal?         @db.Decimal(18, 4)
+  changeDue        Decimal?         @db.Decimal(18, 4)
+  discountAmount   Decimal          @default(0) @db.Decimal(18, 4)
+  paymentReference String?
+  /// Human-facing till receipt id (POS channel); unique per store when set.
+  receiptNumber    String?
+  /// POS checkout idempotency (null for counter orders / pre-Phase-1 rows).
+  idempotencyKey         String?
+  /// SHA-256 of canonical checkout payload; used to detect key reuse with different body.
+  idempotencyPayloadHash String?
+  notes            String?
+  createdById      String
+  confirmedAt      DateTime?
+  confirmedById    String?
+  fulfilledAt      DateTime?
+  fulfilledById    String?
+  cancelledAt      DateTime?
+  cancelledById    String?
+  cancelReason     String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  store       Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  warehouse   Warehouse        @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  customer    Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdBy   User             @relation("SalesOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  confirmedBy User?            @relation("SalesOrderConfirmedBy", fields: [confirmedById], references: [id], onDelete: Restrict)
+  fulfilledBy User?            @relation("SalesOrderFulfilledBy", fields: [fulfilledById], references: [id], onDelete: Restrict)
+  cancelledBy User?            @relation("SalesOrderCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  lines       SalesOrderLine[]
+
+  @@unique([storeId, receiptNumber])
+  /// Multiple NULLs allowed (counter orders); POS requires a non-null key at checkout.
+  @@unique([storeId, idempotencyKey])
+  @@index([storeId, status, createdAt])
+  @@index([storeId, channel, createdAt])
+  @@index([warehouseId, status])
+  @@index([customerId])
+  @@index([createdById])
+}
+
+model SalesOrderLine {
+  id             String   @id @default(cuid())
+  /// Expand (M5): nullable until the Release 2 contract (M7).
+  organizationId String?
+  orderId        String
+  skuId          String
+  quantity       Decimal  @db.Decimal(18, 4)
+  unitPrice      Decimal  @db.Decimal(18, 4)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  order SalesOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sku   Sku        @relation(fields: [skuId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, skuId])
+  @@index([skuId])
+}
+
+/// Store purchase order — DRAFT → ORDERED → PARTIALLY_RECEIVED → RECEIVED (or CANCELLED).
+/// Ordering does not mutate stock; receiving posts RECEIPT via inventory applyStockChange.
+model PurchaseOrder {
+  id             String              @id @default(cuid())
+  /// Expand (M5): nullable until the Release 2 contract (M7).
+  organizationId String?
+  storeId        String
+  supplierId     String
+  warehouseId    String
+  status         PurchaseOrderStatus @default(DRAFT)
+  notes          String?
+  createdById    String
+  orderedAt      DateTime?
+  orderedById    String?
+  cancelledAt    DateTime?
+  cancelledById  String?
+  cancelReason   String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  store       Store               @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  supplier    Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  warehouse   Warehouse           @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  createdBy   User                @relation("PurchaseOrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  orderedBy   User?               @relation("PurchaseOrderOrderedBy", fields: [orderedById], references: [id], onDelete: Restrict)
+  cancelledBy User?               @relation("PurchaseOrderCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  lines       PurchaseOrderLine[]
+  receipts    PurchaseReceipt[]
+
+  @@index([storeId, status, createdAt])
+  @@index([warehouseId, status])
+  @@index([supplierId])
+  @@index([createdById])
+}
+
+model PurchaseOrderLine {
+  id              String   @id @default(cuid())
+  /// Expand (M5): nullable until the Release 2 contract (M7).
+  organizationId  String?
+  purchaseOrderId String
+  skuId           String
+  quantityOrdered Decimal  @db.Decimal(18, 4)
+  unitCost        Decimal  @db.Decimal(18, 4)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  purchaseOrder PurchaseOrder         @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  sku           Sku                   @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  receiptLines  PurchaseReceiptLine[]
+
+  @@unique([purchaseOrderId, skuId])
+  @@index([skuId])
+}
+
+/// Persistent receipt against a purchase order (partial receives supported).
+model PurchaseReceipt {
+  id              String   @id @default(cuid())
+  purchaseOrderId String
+  notes           String?
+  receivedById    String
+  receivedAt      DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  purchaseOrder PurchaseOrder         @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  receivedBy    User                  @relation("PurchaseReceiptReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  lines         PurchaseReceiptLine[]
+
+  @@index([purchaseOrderId, receivedAt])
+  @@index([receivedById])
+}
+
+model PurchaseReceiptLine {
+  id                  String   @id @default(cuid())
+  purchaseReceiptId   String
+  purchaseOrderLineId String
+  quantityReceived    Decimal  @db.Decimal(18, 4)
+  createdAt           DateTime @default(now())
+
+  purchaseReceipt   PurchaseReceipt   @relation(fields: [purchaseReceiptId], references: [id], onDelete: Cascade)
+  purchaseOrderLine PurchaseOrderLine @relation(fields: [purchaseOrderLineId], references: [id], onDelete: Restrict)
+
+  @@unique([purchaseReceiptId, purchaseOrderLineId])
+  @@index([purchaseOrderLineId])
+}
+
+/// Current selling price for one Store × Sku.
+/// Not price history — updatedAt is last modification of the current row only.
+/// Transaction prices remain on SalesOrderLine.unitPrice.
+/// Composite FKs force the SKU and the store into the same organization.
+/// DB CHECK (M4): unitPrice > 0.
+model StoreSkuSellPrice {
+  id             String   @id @default(cuid())
+  organizationId String
+  storeId        String
+  skuId          String
+  unitPrice      Decimal  @db.Decimal(18, 4)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  store Store @relation(fields: [storeId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  sku   Sku   @relation(fields: [skuId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([storeId, skuId])
+  @@index([skuId])
+  @@index([storeId])
+  @@index([organizationId])
+}
+
+/// Store-level enablement / planning hints — not inventory quantities.
+/// Composite FKs force the product and the store into the same organization.
+model ProductStoreConfiguration {
+  id                String   @id @default(cuid())
+  organizationId    String
+  productId         String
+  storeId           String
+  product           Product  @relation(fields: [productId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  store             Store    @relation(fields: [storeId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  enabled           Boolean  @default(true)
+  salesEnabled      Boolean  @default(true)
+  purchasingEnabled Boolean  @default(true)
+  reorderPoint      Decimal? @db.Decimal(18, 4)
+  reorderQuantity   Decimal? @db.Decimal(18, 4)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([productId, storeId])
+  @@index([storeId])
+  @@index([productId])
+  @@index([organizationId])
+}
+
+/// Saved client CSV → canonical catalogue column mapping (per store).
+model CatalogueImportMappingProfile {
+  id        String   @id @default(cuid())
+  storeId   String
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name      String
+  /// ImportMapping JSON: { columns, valueAliases? }
+  mapping   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([storeId, name])
+  @@index([storeId])
+}
+
+/// Fixed-window rate-limit counters (Slice 4). Bucket id embeds policy + subject + window slot.
+/// Shared via Postgres so limits apply across Vercel serverless instances.
+model RateLimitBucket {
+  /// e.g. auth:login:ip:203.0.113.1:19123456
+  id        String   @id
+  count     Int      @default(0)
+  expiresAt DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+}

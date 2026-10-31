@@ -1,0 +1,212 @@
+@import "tailwindcss";
+
+/*
+ * BKG Stock design tokens (Feature 5 · Phase 3).
+ * Light :root = future print/marketing only.
+ * Workspace + auth use .dark (warm charcoal + cinnamon).
+ */
+
+:root {
+  --app-shell-canvas: hsl(20 8% 9%);
+  --background: #f5f6f4;
+  --surface-sidebar: #f5f6f4;
+  --surface-page: #f5f6f4;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-raised-strong: #f0eeeb;
+  --surface-muted: #d6ccc2;
+  --surface-input: #d6ccc2;
+  --surface-hover: #d6ccc2;
+  --surface-selected: color-mix(in srgb, #d6ccc2 60%, transparent);
+  --surface-overlay: rgb(0 0 0 / 0.55);
+
+  --foreground: #1c1917;
+  --foreground-secondary: color-mix(in srgb, #1c1917 85%, transparent);
+  --muted-foreground: #78716c;
+  --foreground-disabled: color-mix(in srgb, #78716c 70%, transparent);
+
+  --border: #e7e5e4;
+  --border-subtle: color-mix(in srgb, #e7e5e4 70%, transparent);
+  --border-strong: #d6d3d1;
+  --border-focus: #c46a4a;
+  --border-destructive: color-mix(in srgb, #e11d48 40%, transparent);
+
+  --primary: #c46a4a;
+  --primary-hover: color-mix(in srgb, #c46a4a 90%, black);
+  --primary-active: color-mix(in srgb, #c46a4a 80%, black);
+  --primary-subtle: color-mix(in srgb, #c46a4a 16%, transparent);
+  --primary-foreground: #fafaf9;
+
+  --success: #3f7a5a;
+  --warning: #b45309;
+  --danger: #e11d48;
+  --info: #5b6b7c;
+
+  --focus-ring: color-mix(in srgb, #c46a4a 50%, transparent);
+
+  /* Compat aliases used by existing Tailwind utilities */
+  --muted: var(--surface-muted);
+  --card: var(--surface);
+}
+
+/* Forced-dark workspace + auth (AuthPageShell / AppShell add `.dark`) */
+.dark,
+.auth-page-root.dark {
+  --background: var(--app-shell-canvas);
+  --surface-sidebar: var(--app-shell-canvas);
+  --surface-page: hsl(20 7% 10.5%);
+  --surface: hsl(20 8% 11%);
+  --surface-raised: hsl(20 6% 12.75%);
+  --surface-raised-strong: hsl(20 6% 14.75%);
+  --surface-muted: hsl(20 6% 16%);
+  --surface-input: hsl(20 6% 16%);
+  --surface-hover: hsl(20 6% 16%);
+  --surface-selected: color-mix(in srgb, hsl(20 6% 16%) 60%, transparent);
+  --surface-overlay: rgb(0 0 0 / 0.55);
+
+  --foreground: hsl(90 10% 96%);
+  --foreground-secondary: color-mix(in srgb, hsl(90 10% 96%) 85%, transparent);
+  --muted-foreground: hsl(30 8% 62%);
+  --foreground-disabled: color-mix(in srgb, hsl(30 8% 62%) 70%, transparent);
+
+  --border: hsl(20 6% 22%);
+  --border-subtle: color-mix(in srgb, hsl(20 6% 22%) 70%, transparent);
+  --border-strong: hsl(20 6% 28%);
+  --border-focus: #c46a4a;
+  --border-destructive: color-mix(in srgb, #fb7185 40%, transparent);
+
+  --primary: #c46a4a;
+  --primary-hover: color-mix(in srgb, #c46a4a 90%, white);
+  --primary-active: color-mix(in srgb, #c46a4a 80%, black);
+  --primary-subtle: color-mix(in srgb, #c46a4a 16%, transparent);
+  --primary-foreground: #fafaf9;
+
+  /* Desaturated semantics for dark ops UI */
+  --success: #6ee7a8;
+  --warning: #fbbf24;
+  --danger: #fb7185;
+  --info: #94a3b8;
+
+  --focus-ring: color-mix(in srgb, #c46a4a 50%, transparent);
+
+  --muted: var(--surface-muted);
+  --card: var(--surface);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-foreground-secondary: var(--foreground-secondary);
+  --color-foreground-disabled: var(--foreground-disabled);
+
+  --color-surface: var(--surface);
+  --color-surface-sidebar: var(--surface-sidebar);
+  --color-surface-page: var(--surface-page);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-raised-strong: var(--surface-raised-strong);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-input: var(--surface-input);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-selected: var(--surface-selected);
+  --color-surface-overlay: var(--surface-overlay);
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-card: var(--card);
+
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-border-focus: var(--border-focus);
+  --color-border-destructive: var(--border-destructive);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-primary-foreground: var(--primary-foreground);
+
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+
+  --color-focus-ring: var(--focus-ring);
+
+  --font-sans: var(--font-bkg-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  min-height: 100vh;
+}
+
+/*
+ * The workspace shell carries `.dark` on its own root, not on <html>. Paint the
+ * document canvas to match so overscroll, dynamic-viewport gaps (100vh body vs
+ * 100dvh shell) and the area behind mobile browser chrome never show the light
+ * marketing ground.
+ */
+html:has([data-app-shell]),
+html:has([data-app-shell]) body {
+  background: var(--app-shell-canvas);
+  color-scheme: dark;
+}
+
+/* Auth underline fields — kill browser autofill white boxes. */
+.auth-page-root input:-webkit-autofill,
+.auth-page-root input:-webkit-autofill:hover,
+.auth-page-root input:-webkit-autofill:focus,
+.auth-page-root input:-webkit-autofill:active {
+  -webkit-text-fill-color: #ffffff;
+  caret-color: #ffffff;
+  transition: background-color 99999s ease-out;
+  box-shadow: 0 0 0 1000px transparent inset;
+}
+
+/* Scrollable, but no visible scrollbar (workspace shell / tables). */
+.scrollbar-none {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* legacy Edge */
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none; /* Chrome, Safari */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* POS thermal-friendly receipt — hide chrome when printing a till receipt. */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+
+  html:has([data-pos-receipt]) body * {
+    visibility: hidden !important;
+  }
+
+  html:has([data-pos-receipt]) [data-pos-receipt],
+  html:has([data-pos-receipt]) [data-pos-receipt] * {
+    visibility: visible !important;
+  }
+
+  html:has([data-pos-receipt]) [data-pos-receipt] {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 80mm;
+    color: #000 !important;
+    background: #fff !important;
+  }
+}

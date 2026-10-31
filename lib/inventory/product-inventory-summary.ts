@@ -1,0 +1,189 @@
+/**
+ * Product-level inventory aggregation (Wave 0 semantics).
+ * Pure functions — no DB. Aggregate location rows → product rows.
+ *
+ * Product status uses aggregate available only:
+ * - available <= 0 → zero (out of stock)
+ * - available > 0 → ok (never "zero" due to empty warehouses)
+ *
+ * Do NOT invent aggregate Low — reorder points remain location-scoped.
+ */
+
+export type LocationInventoryInput = {
+  productId: string;
+  productName: string;
+  skuId: string;
+  skuCode: string;
+  quantityOnHand: number;
+  quantityReserved: number;
+  quantityAvailable: number;
+};
+
+export type ProductInventorySummary = {
+  productKey: string;
+  productId: string;
+  productName: string;
+  skuId: string;
+  skuCode: string;
+  totalOnHand: number;
+  totalReserved: number;
+  totalAvailable: number;
+  locationCount: number;
+  stockedLocations: number;
+  zeroStockLocations: number;
+  /** Aggregate availability only — not location health. */
+  stockStatus: "ok" | "zero";
+};
+
+export type ProductInventoryFilter =
+  | "all"
+  | "outOfStock"
+  | "hasZeroLocations";
+
+export type InventoryHealthStatus = "ok" | "low" | "zero";
+
+export type InventoryDashboardMetricSet = {
+  productsInView: number;
+  readyToSell: number;
+  runningLow: number;
+  outOfStock: number;
+  availableUnits: number;
+  reservedUnits: number;
+};
+
+export type InventoryDashboardSummary = {
+  metrics: InventoryDashboardMetricSet;
+  healthDistribution: Record<InventoryHealthStatus, number>;
+};
+
+export function inventoryDashboardSummary(
+  rows: Array<{
+    quantityOnHand: number;
+    quantityReserved: number;
+    quantityAvailable: number;
+    reorderPoint?: number | null;
+    stockStatus?: InventoryHealthStatus;
+  }>,
+): InventoryDashboardSummary {
+  const metrics: InventoryDashboardMetricSet = {
+    productsInView: rows.length,
+    readyToSell: 0,
+    runningLow: 0,
+    outOfStock: 0,
+    availableUnits: 0,
+    reservedUnits: 0,
+  };
+
+  const healthDistribution: Record<InventoryHealthStatus, number> = {
+    ok: 0,
+    low: 0,
+    zero: 0,
+  };
+
+  for (const row of rows) {
+    const status: InventoryHealthStatus =
+      row.stockStatus ??
+      (row.quantityAvailable <= 0
+        ? "zero"
+        : row.reorderPoint != null && row.quantityOnHand <= row.reorderPoint
+          ? "low"
+          : "ok");
+
+    if (status === "ok") metrics.readyToSell += 1;
+    if (status === "low") metrics.runningLow += 1;
+    if (status === "zero") metrics.outOfStock += 1;
+
+    healthDistribution[status] += 1;
+    metrics.availableUnits += row.quantityAvailable;
+    metrics.reservedUnits += row.quantityReserved;
+  }
+
+  return {
+    metrics,
+    healthDistribution,
+  };
+}
+
+export function aggregateProductInventory(
+  locations: LocationInventoryInput[],
+): ProductInventorySummary[] {
+  const grouped = new Map<string, ProductInventorySummary>();
+
+  for (const row of locations) {
+    const key = row.skuId || row.productId;
+    const existing = grouped.get(key);
+    const isZeroLocation = row.quantityOnHand <= 0;
+
+    if (existing) {
+      existing.totalOnHand += row.quantityOnHand;
+      existing.totalReserved += row.quantityReserved;
+      existing.totalAvailable += row.quantityAvailable;
+      existing.locationCount += 1;
+      if (isZeroLocation) existing.zeroStockLocations += 1;
+      else existing.stockedLocations += 1;
+      existing.stockStatus =
+        existing.totalAvailable <= 0 ? "zero" : "ok";
+      continue;
+    }
+
+    grouped.set(key, {
+      productKey: key,
+      productId: row.productId,
+      productName: row.productName,
+      skuId: row.skuId,
+      skuCode: row.skuCode,
+      totalOnHand: row.quantityOnHand,
+      totalReserved: row.quantityReserved,
+      totalAvailable: row.quantityAvailable,
+      locationCount: 1,
+      stockedLocations: isZeroLocation ? 0 : 1,
+      zeroStockLocations: isZeroLocation ? 1 : 0,
+      stockStatus: row.quantityAvailable <= 0 ? "zero" : "ok",
+    });
+  }
+
+  return [...grouped.values()].sort((a, b) => {
+    // Out-of-stock products first for scanability, then name.
+    const rank = (s: "ok" | "zero") => (s === "zero" ? 0 : 1);
+    const statusDiff = rank(a.stockStatus) - rank(b.stockStatus);
+    if (statusDiff !== 0) return statusDiff;
+    return a.productName.localeCompare(b.productName);
+  });
+}
+
+export function filterProductInventory(
+  products: ProductInventorySummary[],
+  filter: ProductInventoryFilter,
+): ProductInventorySummary[] {
+  switch (filter) {
+    case "outOfStock":
+      return products.filter((p) => p.totalAvailable <= 0);
+    case "hasZeroLocations":
+      return products.filter((p) => p.zeroStockLocations > 0);
+    case "all":
+    default:
+      return products;
+  }
+}
+
+export function productInventoryMetrics(products: ProductInventorySummary[]) {
+  return {
+    productCount: products.length,
+    outOfStockProducts: products.filter((p) => p.totalAvailable <= 0).length,
+    productsWithStock: products.filter((p) => p.totalAvailable > 0).length,
+    availableUnits: products.reduce((s, p) => s + p.totalAvailable, 0),
+    reservedUnits: products.reduce((s, p) => s + p.totalReserved, 0),
+  };
+}
+
+/** Full-scope location metrics (before pagination). */
+export type InventoryLocationMetrics = {
+  locationCount: number;
+  zeroStockLocations: number;
+  lowStockLocations: number;
+  availableUnits: number;
+  reservedUnits: number;
+};
+
+export type ProductInventoryMetrics = ReturnType<typeof productInventoryMetrics>;
+
