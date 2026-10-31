@@ -409,6 +409,8 @@ const BUILDRIGHT_CATALOGUE: ClientCatalogueItem[] = [
     unitPrice: 95,
     openingQty: 500,
     reorderPoint: 50,
+    quantityMode: "measured" as const,
+    unitLabel: "m",
   },
   {
     code: "PL-PIPE-20",
@@ -587,6 +589,14 @@ async function seedBuildRightClient(
           isSellable: true,
           isPurchasable: true,
           isStockable: true,
+          quantityMode:
+            "quantityMode" in item && item.quantityMode === "measured"
+              ? "measured"
+              : "discrete",
+          unitLabel:
+            "unitLabel" in item && typeof item.unitLabel === "string"
+              ? item.unitLabel
+              : "pcs",
           sku: {
             create: {
               code: item.code,
@@ -682,6 +692,41 @@ async function seedBuildRightClient(
     }
   }
 
+  // Synthetic retail barcodes for till / inventory scan demos (not manufacturer inventory).
+  const demoBarcodes: Array<{
+    code: string;
+    value: string;
+    symbology: "EAN_13" | "CODE_128" | "OTHER";
+  }> = [
+    { code: "EL-SW-1G", value: "5901234123457", symbology: "EAN_13" },
+    { code: "EL-SOCK-13A", value: "5901234123462", symbology: "EAN_13" },
+    { code: "EL-CABLE-1.5", value: "BR-CABLE-1.5MM", symbology: "CODE_128" },
+    { code: "HW-BOLT-M10", value: "BR-HW-BOLT-M10", symbology: "CODE_128" },
+  ];
+  for (const row of demoBarcodes) {
+    const sku = await prisma.sku.findFirst({
+      where: { organizationId: ORG_BUILDRIGHT, code: row.code },
+      select: { id: true },
+    });
+    if (!sku) continue;
+    await prisma.productBarcode.upsert({
+      where: {
+        organizationId_value: {
+          organizationId: ORG_BUILDRIGHT,
+          value: row.value,
+        },
+      },
+      update: { skuId: sku.id, symbology: row.symbology, source: "IMPORT" },
+      create: {
+        organizationId: ORG_BUILDRIGHT,
+        skuId: sku.id,
+        value: row.value,
+        symbology: row.symbology,
+        source: "IMPORT",
+      },
+    });
+  }
+
   return store;
 }
 
@@ -768,7 +813,12 @@ async function main() {
     console.log(
       `Catalogue: ${BUILDRIGHT_CATALOGUE.length} SKUs with sell prices + opening stock`,
     );
-    console.log("Demo path: login → workspace → Till (scan e.g. EL-SW-1G)");
+    console.log(
+      "Barcodes: 5901234123457 (switch), 5901234123462 (socket), BR-CABLE-1.5MM (measured)",
+    );
+    console.log(
+      "Demo path: login → workspace → Till (scan barcode 5901234123457 or SKU EL-SW-1G)",
+    );
     return;
   }
 
