@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import bcrypt from "bcryptjs";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type QuantityMode } from "@prisma/client";
 
 /**
  * SEED_MODE:
@@ -359,6 +359,8 @@ type ClientCatalogueItem = {
   unitPrice: number;
   openingQty: number;
   reorderPoint: number;
+  quantityMode?: QuantityMode;
+  unitLabel?: string;
 };
 
 const BUILDRIGHT_CATALOGUE: ClientCatalogueItem[] = [
@@ -409,7 +411,7 @@ const BUILDRIGHT_CATALOGUE: ClientCatalogueItem[] = [
     unitPrice: 95,
     openingQty: 500,
     reorderPoint: 50,
-    quantityMode: "measured" as const,
+    quantityMode: "measured",
     unitLabel: "m",
   },
   {
