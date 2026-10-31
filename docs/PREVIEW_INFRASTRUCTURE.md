@@ -49,50 +49,109 @@ This repository began as an **independent baseline snapshot** of a local working
 
 Local Docker Postgres (`localhost:5435`) via `docker-compose.yml` — never point preview Vercel at local Docker.
 
-## Manual provisioning (awaiting approval)
+## Prisma ↔ Neon wiring (verified)
 
-### A. Neon (preferred)
+| Item | Value |
+|------|--------|
+| Prisma Client / CLI | 6.19.x (`directUrl` supported) |
+| `datasource.url` | `env("DATABASE_URL")` — use Neon **pooled** (`-pooler`) for app runtime |
+| `datasource.directUrl` | `env("DIRECT_URL")` — use Neon **direct** (non-pooler) for migrate |
+| Provider | `postgresql` |
+| Local Docker reference | Postgres **16** (`postgres:16-alpine`) |
+| Vercel binary target | `rhel-openssl-3.0.x` already in schema |
+| SSL | Neon URLs include `sslmode=require` — keep it |
+| Migrations | 31 folders under `prisma/migrations/` (do not `db push`) |
 
-1. Neon Console → **New project** → name e.g. `counterstock-preview` (separate from production).
-2. Copy pooled + direct connection strings.
-3. Set `DATABASE_URL` / `DIRECT_URL` in Vercel Preview (and Production **of this project only** if used).
-4. From this repo (with preview URLs exported locally):
+`npm run build` runs `prisma generate && prisma migrate deploy && next build`, so Vercel **must** have both DB URLs at build time.
+
+## Neon console setup (manual)
+
+1. Neon → **New project** → name `counterstock-preview` (never reuse production project/branch).
+2. Prefer Postgres **16** (matches local Docker).
+3. Note the **region** (use the same region later for Vercel functions if offered).
+4. Connection details → copy:
+   - **Pooled** → `DATABASE_URL`
+   - **Direct** → `DIRECT_URL`
+5. Confirm the hostnames differ from production (different Neon project id in the hostname).
+
+### Exact migrate + seed commands (run only after target verification)
+
+From `/home/parrot/pos/counterstock-preview`, using a **local gitignored** `.env` (or exported vars) that point **only** at the new Neon project:
 
 ```bash
+# 1) Identity checks — expect neon.tech hosts for *this* preview project only
+node -e 'const u=new URL(process.env.DATABASE_URL); console.log({dbHost:u.hostname,db:u.pathname})'
+node -e 'const u=new URL(process.env.DIRECT_URL); console.log({directHost:u.hostname,db:u.pathname})'
+npx prisma db execute --stdin <<<'SELECT current_database() AS db, version() AS pg_version;'
+
+# 2) Migrate (non-destructive apply of pending migrations)
 npx prisma migrate deploy
-SEED_MODE=client npx prisma db seed   # synthetic BuildRight demo — not production data
+npx prisma migrate status
+
+# 3) Synthetic seed (BuildRight) — prefer explicit mode
+SEED_MODE=client npx prisma db seed
+# or: npm run db:seed:client
+
+# 4) Verify synthetic rows (no secret printing)
+npx prisma db execute --stdin <<'SQL'
+SELECT 'org' AS k, COUNT(*)::text AS v FROM "Organization" WHERE id = 'org_buildright_client_demo'
+UNION ALL SELECT 'users', COUNT(*)::text FROM "User" WHERE email LIKE '%@buildright.local'
+UNION ALL SELECT 'products', COUNT(*)::text FROM "Product" WHERE "organizationId" = 'org_buildright_client_demo'
+UNION ALL SELECT 'barcodes', COUNT(*)::text FROM "ProductBarcode" WHERE "organizationId" = 'org_buildright_client_demo';
+SQL
 ```
 
-Do **not** use `prisma db push` as a substitute for migrations.
-Do **not** run `demo:reset*` against production.
+**Forbidden against Neon preview (and always against production):**
 
-### B. Vercel
+- `prisma db push`
+- `prisma migrate reset` / `npm run demo:reset*`
 
-1. Install/auth CLI or use dashboard: import **this** GitHub repo only.
+### Seed safety (`SEED_MODE=client`)
+
+| Behaviour | Detail |
+|-----------|--------|
+| Idempotent? | **Mostly yes** — users/org/subscription/members/prices/PSC/barcodes upsert; store/warehouse/products create-if-missing; quantityMode/unitLabel updated on existing products |
+| Destructive? | **No deletes** in `prisma/seed.ts` |
+| Safe to re-run? | Yes on an empty or already-seeded BuildRight demo DB |
+| Not a wipe | Does not clear unrelated rows; does not replace production dumps |
+
+## Vercel project setup (dashboard — CLI currently absent)
+
+1. [vercel.com/new](https://vercel.com/new) → Import **`geogrey12muiruri/counterstock-preview` only**.
 2. Project name: `counterstock-preview`.
-3. Framework: Next.js; build/install from `vercel.json` / `package.json`.
-4. Do **not** attach the production domain.
-5. Prefer Deployment Protection (Vercel Authentication) for the preview URL.
-6. Env vars: Preview-scoped preferred; never import production team env blindly.
+3. Framework: Next.js · Root: `.` · Install: `npm ci` · Build: `npm run build` (from `vercel.json`).
+4. **Do not** add `bkg-stock-app.vercel.app` or any production custom domain.
+5. Environment variables — scope **Preview** first (and Production of *this* project only if you promote `main`):
 
-Build command (already in `package.json`):
+| Name | Notes |
+|------|--------|
+| `DATABASE_URL` | Neon pooled preview |
+| `DIRECT_URL` | Neon direct preview |
+| `JWT_SECRET` | Fresh secret (`openssl rand -base64 32`) |
+| `NEXT_PUBLIC_APP_URL` | Exact deployment origin after first URL is known (may need a second deploy) |
 
-```bash
-prisma generate && prisma migrate deploy && next build
-```
+6. Omit Resend / Google / Stripe / AI keys for the first deploy (safe defaults).
+7. Enable **Deployment Protection** (Vercel Authentication).
+8. Function region: match Neon region when Vercel offers a choice.
+9. Deploy from `main` (or a dedicated preview branch). Do **not** run `vercel --prod` against the production project.
 
 ### C. Post-deploy smoke (synthetic data only)
 
 - `GET /api/health` → `database: ok`
-- Login with seed demo accounts (see seed output / README)
-- Catalogue → register barcode → Till search/add → Inventory identify/receive
-- Confirm camera WASM loads (see CSP section) on the **deployed** HTTPS origin
+- Login: `owner@buildright.local` / `cashier@buildright.local` (seed password)
+- Till: scan `5901234123457` or SKU `EL-SW-1G`
+- Inventory identify + receive; register/list barcodes on product hub
+- Confirm camera WASM loads on the **deployed** HTTPS origin (jsDelivr by default)
 
-## Recommended application-level safeguards (not implemented — needs review)
+## Recommended application-level safeguards (design only — needs approval)
 
-1. Fail startup if `NEXT_PUBLIC_APP_URL` host matches known production hosts while `VERCEL_GIT_REPO_SLUG` is `counterstock-preview` (or inverse).
-2. Optional allowlist: refuse `DATABASE_URL` hosts that match a configured production Neon project id.
-3. Documented operator checklist before any `migrate deploy`.
+Not implemented. Smallest useful set for review:
+
+1. **`APP_ENV=preview`** (or reuse `VERCEL_ENV`) required in hosted preview; document operator expectation.
+2. **Allowlist file / env** `PREVIEW_DB_HOST_SUFFIX` — refuse boot/migrate if `DATABASE_URL` host does not end with the configured suffix (not a bare `neon.tech` check alone).
+3. **Deny-list** of known production hosts (JWT cookie domain / `NEXT_PUBLIC_APP_URL` / DB host) via env, not hardcoded repo constants that rot.
+4. **Operator checklist** before any `migrate deploy` (printed in this doc).
+5. Do **not** treat hostname substring alone as the security boundary — combine with separate Neon project credentials and Vercel project isolation.
 
 Do not hardcode Neon account IDs without review.
 
