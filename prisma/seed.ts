@@ -617,6 +617,19 @@ async function seedBuildRightClient(
       });
       sku = product.sku!;
     } else {
+      await prisma.product.update({
+        where: { id: sku.productId },
+        data: {
+          quantityMode:
+            "quantityMode" in item && item.quantityMode === "measured"
+              ? "measured"
+              : "discrete",
+          unitLabel:
+            "unitLabel" in item && typeof item.unitLabel === "string"
+              ? item.unitLabel
+              : "pcs",
+        },
+      });
       await prisma.productStoreConfiguration.upsert({
         where: {
           productId_storeId: {
