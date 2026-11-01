@@ -26,6 +26,7 @@ export type RowActionItem = {
 
 type RowActionsMenuProps = {
   label?: string;
+  textTrigger?: boolean;
   disabled?: boolean;
   items: RowActionItem[];
   empty?: ReactNode;
@@ -43,6 +44,7 @@ type MenuStyle = {
  */
 export function RowActionsMenu({
   label = "Row actions",
+  textTrigger = false,
   disabled = false,
   items,
   empty,
@@ -141,7 +143,11 @@ export function RowActionsMenu({
       <button
         ref={buttonRef}
         type="button"
-        className={cn(BTN_GHOST, "size-9 min-h-11 p-0 sm:min-h-9")}
+        className={
+          textTrigger
+            ? "min-h-11 px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:opacity-50 sm:min-h-9"
+            : cn(BTN_GHOST, "size-9 min-h-11 p-0 sm:min-h-9")
+        }
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -149,9 +155,13 @@ export function RowActionsMenu({
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
       >
-        <span aria-hidden className="text-base leading-none tracking-widest">
-          ⋮
-        </span>
+        {textTrigger ? (
+          "Actions"
+        ) : (
+          <span aria-hidden className="text-base leading-none tracking-widest">
+            ⋮
+          </span>
+        )}
       </button>
       {mounted && open
         ? createPortal(

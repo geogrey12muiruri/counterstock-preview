@@ -547,12 +547,42 @@ export function TillWorkspace({
     window.print();
   }
 
+  const checkoutDisabled =
+    !canCheckout || cart.length === 0 || pending || discountInvalid;
+
+  const paymentMethodPicker = (
+    <div className="flex gap-1 rounded-sm border border-border p-1">
+      {(
+        [
+          ["CASH", "Cash"],
+          ["MOBILE_MONEY", "M-Pesa"],
+          ["CARD", "Card"],
+        ] as const
+      ).map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          className={cn(
+            "min-h-10 flex-1 rounded-sm px-2 text-sm transition-colors",
+            paymentMethod === value
+              ? "bg-surface-selected font-medium text-foreground"
+              : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+          )}
+          aria-pressed={paymentMethod === value}
+          onClick={() => setPaymentMethod(value)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <PageScaffold
       header={
         <PageHeader
           title="Till"
-          description={`CounterStock · ${storeName} · scan or search SKU code, then complete payment.`}
+          description={storeName}
         />
       }
     >
@@ -580,18 +610,98 @@ export function TillWorkspace({
           <PosReceipt storeName={storeName} receipt={receipt} />
         </div>
       ) : (
-        <div className="space-y-4">
-          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
-          <section className="flex min-w-0 flex-col gap-4">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-foreground">
-                  Product discovery
-                </h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Scan a barcode or search by SKU or product name.
-                </p>
+        <div className="space-y-3 pb-28 xl:space-y-4 xl:pb-0">
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem] xl:gap-5">
+          <section className="flex min-w-0 flex-col gap-3 xl:gap-4">
+            {/* Primary action: scan / search — first on every viewport */}
+            <div className="flex gap-2">
+              <label className="sr-only" htmlFor="till-scan-input">
+                Scan or search
+              </label>
+              <input
+                id="till-scan-input"
+                ref={searchRef}
+                className={cn(
+                  FIELD_INPUT,
+                  "h-12 min-w-0 flex-1 text-base",
+                )}
+                value={query}
+                onChange={(e) => {
+                  setError(null);
+                  setQuery(e.target.value);
+                }}
+                placeholder="Scan or search"
+                autoFocus
+                disabled={!canCheckout}
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                className={cn(BTN_PRIMARY, "min-h-12 shrink-0 px-4")}
+                disabled={!canCheckout}
+                onClick={() => setCameraOpen(true)}
+              >
+                Scan
+              </button>
+            </div>
+
+            {/* Warehouse / customer — secondary, collapsed on small screens */}
+            <details className="group border-b border-border pb-2 xl:hidden">
+              <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring [&::-webkit-details-marker]:hidden">
+                <span>Sale options</span>
+                <span className="text-xs">
+                  {customerId
+                    ? customers.find((c) => c.id === customerId)?.name ?? "Customer"
+                    : "Walk-in"}
+                  {warehouses.length > 1
+                    ? ` · ${warehouses.find((w) => w.id === warehouseId)?.name ?? ""}`
+                    : ""}
+                </span>
+              </summary>
+              <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                {warehouses.length > 1 ? (
+                  <label className="flex w-full max-w-xs flex-col gap-1.5">
+                    <span className={FIELD_LABEL}>Warehouse</span>
+                    <select
+                      className={FIELD_INPUT}
+                      value={warehouseId}
+                      onChange={(e) => {
+                        setWarehouseId(e.target.value);
+                        setCart([]);
+                        setHits([]);
+                      }}
+                    >
+                      {warehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                <label className="flex w-full max-w-sm flex-col gap-1.5">
+                  <span className={FIELD_LABEL}>Customer</span>
+                  <select
+                    className={FIELD_INPUT}
+                    value={customerId}
+                    onChange={(e) => setCustomerId(e.target.value)}
+                    disabled={!canCheckout}
+                  >
+                    <option value="">Walk-in</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
+            </details>
+
+            {/* Always show warehouse/customer row on xl without needing details open */}
+            <div className="hidden gap-3 xl:flex xl:flex-wrap">
               {warehouses.length > 1 ? (
                 <label className="flex w-full max-w-xs flex-col gap-1.5">
                   <span className={FIELD_LABEL}>Warehouse</span>
@@ -612,52 +722,22 @@ export function TillWorkspace({
                   </select>
                 </label>
               ) : null}
-            </div>
-
-            <label className="flex w-full max-w-sm flex-col gap-1.5">
-              <span className={FIELD_LABEL}>Customer (optional)</span>
-              <select
-                className={FIELD_INPUT}
-                value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
-                disabled={!canCheckout}
-              >
-                <option value="">Walk-in</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div className="flex flex-col gap-1.5">
-              <span className={FIELD_LABEL}>Scan / search</span>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  ref={searchRef}
-                  className={cn(
-                    FIELD_INPUT,
-                    "h-11 min-w-[12rem] flex-1 text-base",
-                  )}
-                  value={query}
-                  onChange={(e) => {
-                    setError(null);
-                    setQuery(e.target.value);
-                  }}
-                  placeholder="Barcode, SKU code, or product name"
-                  autoFocus
+              <label className="flex w-full max-w-sm flex-col gap-1.5">
+                <span className={FIELD_LABEL}>Customer</span>
+                <select
+                  className={FIELD_INPUT}
+                  value={customerId}
+                  onChange={(e) => setCustomerId(e.target.value)}
                   disabled={!canCheckout}
-                />
-                <button
-                  type="button"
-                  className={cn(BTN_GHOST, "min-h-11")}
-                  disabled={!canCheckout}
-                  onClick={() => setCameraOpen(true)}
                 >
-                  Camera
-                </button>
-              </div>
+                  <option value="">Walk-in</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
 
             {searching ? (
@@ -673,25 +753,21 @@ export function TillWorkspace({
                   <li key={hit.skuId}>
                     <button
                       type="button"
-                      className="flex min-h-12 w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                      className="flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                       onClick={() => addHit(hit)}
                     >
                       <span className="min-w-0">
                         <span className="font-medium text-foreground">
                           {hit.code}
-                        </span>{" "}
-                        <span className="break-words text-muted-foreground">
+                        </span>
+                        <span className="mt-0.5 block truncate text-muted-foreground">
                           {hit.name}
                         </span>
                       </span>
-                      <span className="shrink-0 tabular-nums text-muted-foreground">
+                      <span className="shrink-0 text-right tabular-nums text-foreground">
                         {hit.unitPrice === null
-                          ? "No price"
+                          ? "—"
                           : `KES ${formatMoney(hit.unitPrice)}`}
-                        {hit.unitLabel ? ` / ${hit.unitLabel}` : ""}
-                        {hit.stocked
-                          ? ` · ${formatQty(hit.available ?? 0)}${hit.unitLabel ? ` ${hit.unitLabel}` : ""} avail`
-                          : ""}
                       </span>
                     </button>
                   </li>
@@ -699,23 +775,19 @@ export function TillWorkspace({
               </ul>
             ) : null}
 
-            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2">
+            <div className="flex items-baseline justify-between gap-2 border-b border-border pb-2">
               <h2 className="text-sm font-semibold text-foreground">Cart</h2>
               <span className="text-xs tabular-nums text-muted-foreground">
-                {cart.length} {cart.length === 1 ? "item" : "items"} · KES{" "}
-                {formatMoney(subtotal)}
+                {cart.length === 0
+                  ? "Empty"
+                  : `${cart.length} · KES ${formatMoney(subtotal)}`}
               </span>
             </div>
 
             {cart.length === 0 ? (
-              <div className="border border-dashed border-border px-4 py-8 text-center">
-                <p className="text-sm font-medium text-foreground">
-                  Your cart is empty
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Scan a barcode or search for a product to start this sale.
-                </p>
-              </div>
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Scan a product to start
+              </p>
             ) : null}
 
             {cart.length > 0 ? (
@@ -744,9 +816,9 @@ export function TillWorkspace({
                         Remove
                       </button>
                     </div>
-                    <div className="mt-3 grid grid-cols-3 items-end gap-3">
-                      <label className="flex min-w-0 flex-col gap-1">
-                        <span className={FIELD_LABEL}>Qty</span>
+                    <div className="mt-2 flex items-center gap-3">
+                      <label className="flex w-24 shrink-0 flex-col gap-1">
+                        <span className="sr-only">Quantity</span>
                         <input
                           className={cn(FIELD_INPUT, "h-10 text-right")}
                           type="number"
@@ -759,25 +831,15 @@ export function TillWorkspace({
                           aria-label={`Quantity for ${line.name}`}
                         />
                       </label>
-                      <div className="min-w-0">
-                        <span className={FIELD_LABEL}>Unit price</span>
-                        <p className="mt-1 truncate text-sm tabular-nums text-foreground">
-                          {formatMoney(line.unitPrice)}
-                        </p>
-                      </div>
-                      <div className="min-w-0 text-right">
-                        <span className={FIELD_LABEL}>Line total</span>
-                        <p className="mt-1 truncate text-sm font-medium tabular-nums text-foreground">
+                      <p className="min-w-0 flex-1 truncate text-right text-sm tabular-nums text-foreground">
+                        <span className="text-muted-foreground">
+                          {formatMoney(line.unitPrice)} ×{" "}
+                        </span>
+                        <span className="font-medium">
                           {formatMoney(line.quantity * line.unitPrice)}
-                        </p>
-                      </div>
-                    </div>
-                    {line.stocked && line.available !== null ? (
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        {formatQty(line.available)} available
-                        {line.unitLabel ? ` ${line.unitLabel}` : ""}
+                        </span>
                       </p>
-                    ) : null}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -851,10 +913,9 @@ export function TillWorkspace({
             ) : null}
           </section>
 
-          <aside className="flex flex-col gap-4 border border-border bg-surface p-4 print:hidden xl:sticky xl:top-4">
-            <h2 className="text-sm font-semibold text-foreground">
-              Payment & checkout
-            </h2>
+          {/* Desktop / large tablet checkout column */}
+          <aside className="hidden flex-col gap-4 border border-border bg-surface p-4 print:hidden xl:sticky xl:top-4 xl:flex">
+            <h2 className="text-sm font-semibold text-foreground">Checkout</h2>
 
             <div className="flex flex-col gap-1 text-sm">
               <div className="flex justify-between gap-3">
@@ -876,7 +937,7 @@ export function TillWorkspace({
               </label>
               {discountInvalid ? (
                 <p className="text-xs text-danger">
-                  Discount cannot exceed the sale subtotal.
+                  Discount cannot exceed subtotal.
                 </p>
               ) : null}
               <div className="flex justify-between gap-3 border-t border-border pt-2 text-base font-medium">
@@ -887,7 +948,7 @@ export function TillWorkspace({
               </div>
               {paymentMethod === "CASH" && cashChangeDue !== null ? (
                 <div className="flex justify-between gap-3 text-xs">
-                  <span className="text-muted-foreground">Change due</span>
+                  <span className="text-muted-foreground">Change</span>
                   <span className="font-medium tabular-nums text-foreground">
                     KES {formatMoney(cashChangeDue)}
                   </span>
@@ -895,53 +956,24 @@ export function TillWorkspace({
               ) : null}
             </div>
 
-            <fieldset className="flex flex-col gap-2">
-              <legend className={FIELD_LABEL}>Method</legend>
-              {(
-                [
-                  ["CASH", "Cash"],
-                  ["MOBILE_MONEY", "Mobile money"],
-                  ["CARD", "Card"],
-                ] as const
-              ).map(([value, label]) => (
-                <label
-                  key={value}
-                  className="flex items-center gap-2 text-sm text-foreground"
-                >
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    checked={paymentMethod === value}
-                    onChange={() => setPaymentMethod(value)}
-                  />
-                  {label}
-                </label>
-              ))}
-            </fieldset>
+            {paymentMethodPicker}
 
             {paymentMethod === "CASH" ? (
               <label className="flex flex-col gap-1.5">
-                <span className={FIELD_LABEL}>Amount tendered (KES)</span>
+                <span className={FIELD_LABEL}>Tendered</span>
                 <input
                   className={FIELD_INPUT}
                   value={amountTendered}
                   onChange={(e) => setAmountTendered(e.target.value)}
                   inputMode="decimal"
                   placeholder={
-                    grandTotal === 0
-                      ? "0 for complimentary / full discount"
-                      : `Exact ${formatMoney(grandTotal)} if blank`
+                    grandTotal === 0 ? "0" : `Blank = ${formatMoney(grandTotal)}`
                   }
                 />
-                <span className="text-xs text-muted-foreground">
-                  {grandTotal === 0
-                    ? "Zero-total sale: leave blank or enter 0."
-                    : "Leave blank for exact cash, or enter more to calculate change."}
-                </span>
               </label>
             ) : (
               <label className="flex flex-col gap-1.5">
-                <span className={FIELD_LABEL}>Reference (optional)</span>
+                <span className={FIELD_LABEL}>Reference</span>
                 <input
                   className={FIELD_INPUT}
                   value={paymentReference}
@@ -956,17 +988,92 @@ export function TillWorkspace({
             <button
               type="button"
               className={cn(BTN_PRIMARY, "min-h-11 w-full")}
-              disabled={
-                !canCheckout ||
-                cart.length === 0 ||
-                pending ||
-                discountInvalid
-              }
+              disabled={checkoutDisabled}
               onClick={() => void completeSale()}
             >
               {pending ? "Completing…" : "Complete sale"}
             </button>
           </aside>
+          </div>
+
+          {/* Mobile / tablet sticky checkout — core actions only */}
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface p-3 print:hidden xl:hidden">
+            <div className="mx-auto flex w-full max-w-[96rem] flex-col gap-2 px-1">
+              <details className="group">
+                <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring [&::-webkit-details-marker]:hidden">
+                  <span className="font-semibold tabular-nums text-foreground">
+                    KES {formatMoney(grandTotal)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {paymentMethod === "CASH"
+                      ? "Cash"
+                      : paymentMethod === "MOBILE_MONEY"
+                        ? "M-Pesa"
+                        : "Card"}{" "}
+                    · options
+                  </span>
+                </summary>
+                <div className="mt-2 flex flex-col gap-2 border-t border-border pt-2">
+                  {paymentMethodPicker}
+                  <label className="flex items-center justify-between gap-3 text-sm">
+                    <span className={FIELD_LABEL}>Discount</span>
+                    <input
+                      className={cn(
+                        FIELD_INPUT,
+                        "w-28 text-right",
+                        discountInvalid && "border-danger",
+                      )}
+                      value={discount}
+                      onChange={(e) => setDiscount(e.target.value)}
+                      inputMode="decimal"
+                    />
+                  </label>
+                  {paymentMethod === "CASH" ? (
+                    <label className="flex flex-col gap-1">
+                      <span className={FIELD_LABEL}>Tendered</span>
+                      <input
+                        className={FIELD_INPUT}
+                        value={amountTendered}
+                        onChange={(e) => setAmountTendered(e.target.value)}
+                        inputMode="decimal"
+                        placeholder={
+                          grandTotal === 0
+                            ? "0"
+                            : `Blank = ${formatMoney(grandTotal)}`
+                        }
+                      />
+                      {cashChangeDue !== null ? (
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          Change KES {formatMoney(cashChangeDue)}
+                        </span>
+                      ) : null}
+                    </label>
+                  ) : (
+                    <label className="flex flex-col gap-1">
+                      <span className={FIELD_LABEL}>Reference</span>
+                      <input
+                        className={FIELD_INPUT}
+                        value={paymentReference}
+                        onChange={(e) => setPaymentReference(e.target.value)}
+                        placeholder={
+                          paymentMethod === "MOBILE_MONEY"
+                            ? "M-Pesa code"
+                            : "Auth code"
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
+              </details>
+              <button
+                type="button"
+                className={cn(BTN_PRIMARY, "min-h-12 w-full text-base")}
+                disabled={checkoutDisabled}
+                onClick={() => void completeSale()}
+              >
+                {pending ? "Completing…" : "Complete sale"}
+              </button>
+            </div>
           </div>
 
           <details className="border-y border-border print:hidden">

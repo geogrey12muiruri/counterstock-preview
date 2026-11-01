@@ -7,7 +7,6 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { PageScaffold } from "@/components/layout/PageScaffold";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { FlashMessage } from "@/components/shared/FlashMessage";
-import { StatusBadge } from "@/components/shared/StatusBadge";
 import { TablePaginationBar } from "@/components/shared/TablePaginationBar";
 import { formatMoney, formatQty, formatTimestamp } from "@/lib/ui/format";
 import { normalizeProductDisplayName } from "@/lib/catalogue/display-name";
@@ -17,7 +16,6 @@ import {
   type TablePageSize,
 } from "@/lib/ui/table-pagination";
 import {
-  BTN_DANGER,
   BTN_GHOST,
   BTN_PRIMARY,
   DATA_TABLE,
@@ -32,6 +30,7 @@ import {
 } from "@/lib/ui/app-shell-styles";
 import { ProductBarcodePanel } from "@/components/catalogue/ProductBarcodePanel";
 import type { ProductHubDetail } from "@/server/catalogue/product-hub-query";
+import { statusLabel, statusSemantic } from "@/lib/ui/status";
 
 type Props = {
   hub: ProductHubDetail;
@@ -73,7 +72,7 @@ function Metric({
       <dd
         className={
           emphasize
-            ? "mt-1 text-xl font-semibold tabular-nums tracking-tight text-foreground sm:text-2xl"
+              ? "mt-1 text-xl font-semibold tabular-nums tracking-tight text-primary sm:text-2xl"
             : "mt-1 text-base font-medium tabular-nums text-foreground"
         }
       >
@@ -91,11 +90,24 @@ function Panel({
   className?: string;
 }) {
   return (
-    <div
-      className={`border border-border bg-surface/25 p-4 sm:p-5 ${className}`}
-    >
-      {children}
-    </div>
+    <div className={`min-w-0 p-4 sm:p-5 ${className}`}>{children}</div>
+  );
+}
+
+function StatusText({ status, label }: { status: string; label?: string }) {
+  const tone = statusSemantic(status);
+  const toneClass = {
+    neutral: "text-muted-foreground",
+    info: "text-info",
+    warning: "text-warning",
+    success: "text-success",
+    danger: "text-danger",
+  }[tone];
+
+  return (
+    <span className={`font-medium ${toneClass}`}>
+      {label ?? statusLabel(status)}
+    </span>
   );
 }
 
@@ -107,7 +119,7 @@ function PanelTitle({
   hint?: string;
 }) {
   return (
-    <div className="mb-4 space-y-0.5">
+    <div className="mb-2 space-y-0.5">
       <h2 className="text-sm font-semibold tracking-tight text-foreground">
         {title}
       </h2>
@@ -238,104 +250,34 @@ export function ProductHubView({ hub }: Props) {
       }
     >
       <div className="flex flex-col gap-5 sm:gap-6">
-        {/* Status row */}
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={product.status} />
-          {activeConfig ? (
-            <StatusBadge
-              status={activeConfig.enabled ? "active" : "inactive"}
-              label={
-                activeConfig.enabled
-                  ? "Enabled in store"
-                  : "Disabled in store"
-              }
-            />
-          ) : (
-            <span className="text-xs text-muted-foreground">
-              Not configured for this store
-            </span>
-          )}
-          {product.isSellable ? null : (
-            <span className="text-xs text-muted-foreground">Not sellable</span>
-          )}
-        </div>
+        <dl className="flex flex-wrap gap-x-8 gap-y-2 border-b border-border pb-3 text-sm">
+          <div className="flex items-baseline gap-2">
+            <dt className="text-xs text-muted-foreground">Lifecycle</dt>
+            <dd>
+              <StatusText status={product.status} />
+            </dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-xs text-muted-foreground">This store</dt>
+            <dd className="font-medium text-foreground">
+              {activeConfig
+                ? activeConfig.enabled
+                  ? "Enabled"
+                  : "Disabled"
+                : "Not configured"}
+            </dd>
+          </div>
+          {!product.isSellable ? (
+            <div className="flex items-baseline gap-2">
+              <dt className="text-xs text-muted-foreground">Sales</dt>
+              <dd className="font-medium text-warning">Not sellable</dd>
+            </div>
+          ) : null}
+        </dl>
 
-        {/* Primary: price + stock — operator essentials */}
-        <div className="grid gap-4 lg:grid-cols-2 lg:gap-5">
-          <Panel className="lg:min-h-[14rem]">
-            <PanelTitle
-              title="Sell price"
-              hint="Used by Till for this store. Does not rewrite past sales."
-            />
-            {!product.skuId ? (
-              <p className="text-sm text-muted-foreground">
-                Assign a SKU before setting a sell price.
-              </p>
-            ) : !pricing.canRead ? (
-              <p className="text-sm text-muted-foreground">
-                No pricing access for this store.
-              </p>
-            ) : (
-              <div className="flex h-[calc(100%-2.5rem)] flex-col gap-4">
-                <p className="text-3xl font-semibold tabular-nums tracking-tight text-foreground">
-                  {pricing.unitPrice != null
-                    ? `KES ${formatMoney(pricing.unitPrice)}`
-                    : "Not set"}
-                </p>
-                {pricing.canWrite ? (
-                  <form
-                    className="mt-auto flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
-                    onSubmit={savePrice}
-                  >
-                    <div className="min-w-0 flex-1 space-y-1 sm:max-w-[12rem]">
-                      <label className={FIELD_LABEL} htmlFor="hub-unit-price">
-                        New price (KES)
-                      </label>
-                      <input
-                        id="hub-unit-price"
-                        className={`${FIELD_INPUT} w-full`}
-                        type="number"
-                        min={0.0001}
-                        step="0.0001"
-                        inputMode="decimal"
-                        value={priceDraft}
-                        onChange={(e) => setPriceDraft(e.target.value)}
-                        disabled={pricePending}
-                        required
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="submit"
-                        className={BTN_PRIMARY}
-                        disabled={pricePending}
-                      >
-                        {pricePending ? "Saving…" : "Save"}
-                      </button>
-                      {pricing.unitPrice != null ? (
-                        <button
-                          type="button"
-                          className={BTN_DANGER}
-                          disabled={pricePending}
-                          onClick={() => void clearPrice()}
-                        >
-                          Clear
-                        </button>
-                      ) : null}
-                    </div>
-                  </form>
-                ) : null}
-                {priceMessage ? (
-                  <FlashMessage tone="success">{priceMessage}</FlashMessage>
-                ) : null}
-                {priceError ? (
-                  <FlashMessage tone="danger">{priceError}</FlashMessage>
-                ) : null}
-              </div>
-            )}
-          </Panel>
-
-          <Panel className="lg:min-h-[14rem]">
+        {/* Stock leads; price remains available without competing for the page. */}
+        <div className="grid border-y border-border bg-surface-raised sm:grid-cols-[minmax(0,1.7fr)_minmax(15rem,0.8fr)]">
+          <Panel className="order-1">
             <PanelTitle
               title="Stock at a glance"
               hint={
@@ -353,26 +295,103 @@ export function ProductHubView({ hub }: Props) {
                     : "No SKU assigned."}
               </p>
             ) : (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge
-                    status={aggregateOutOfStock ? "zero" : "ok"}
-                    label={aggregateOutOfStock ? "Out of stock" : "In stock"}
-                  />
-                </div>
-                <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                  <Metric label="Available" emphasize>
-                    {formatQty(inventory.totalAvailable)}
-                  </Metric>
-                  <Metric label="On hand">
-                    {formatQty(inventory.totalOnHand)}
-                  </Metric>
-                  <Metric label="Reserved">
-                    {formatQty(inventory.totalReserved)}
-                  </Metric>
+              <div>
+                {aggregateOutOfStock ? (
+                  <p className="text-sm font-medium text-danger">
+                    Out of stock
+                  </p>
+                ) : null}
+                <dl className="mt-3 grid grid-cols-3 divide-x divide-border border-t border-border pt-3">
+                  <div className="pr-2 sm:pr-3">
+                    <Metric label="Available" emphasize>
+                      {formatQty(inventory.totalAvailable)}
+                    </Metric>
+                  </div>
+                  <div className="px-2 sm:px-3">
+                    <Metric label="On hand">
+                      {formatQty(inventory.totalOnHand)}
+                    </Metric>
+                  </div>
+                  <div className="pl-2 sm:pl-3">
+                    <Metric label="Reserved">
+                      {formatQty(inventory.totalReserved)}
+                    </Metric>
+                  </div>
                 </dl>
               </div>
             )}
+          </Panel>
+
+          <Panel className="order-2 border-t border-border sm:border-l sm:border-t-0">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="text-sm font-semibold tracking-tight text-foreground">
+                Sell price
+              </h2>
+              {pricing.canRead ? (
+                <p className="text-lg font-semibold tabular-nums tracking-tight text-foreground">
+                  {pricing.unitPrice != null
+                    ? `KES ${formatMoney(pricing.unitPrice)}`
+                    : "Not set"}
+                </p>
+              ) : null}
+            </div>
+            {!product.skuId ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Assign a SKU before setting a sell price.
+              </p>
+            ) : !pricing.canRead ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                No pricing access for this store.
+              </p>
+            ) : pricing.canWrite ? (
+              <details className="group mt-2">
+                <summary className="inline-flex min-h-9 cursor-pointer list-none items-center text-xs font-medium text-muted-foreground underline decoration-border underline-offset-2 transition hover:text-foreground [&::-webkit-details-marker]:hidden">
+                  Change price
+                </summary>
+                <form className="mt-2 space-y-2" onSubmit={savePrice}>
+                  <label className={FIELD_LABEL} htmlFor="hub-unit-price">
+                    New price (KES)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="hub-unit-price"
+                      className={`${FIELD_INPUT} min-w-0 flex-1`}
+                      type="number"
+                      min={0.0001}
+                      step="0.0001"
+                      inputMode="decimal"
+                      value={priceDraft}
+                      onChange={(e) => setPriceDraft(e.target.value)}
+                      disabled={pricePending}
+                      required
+                    />
+                    <button
+                      type="submit"
+                      className={BTN_PRIMARY}
+                      disabled={pricePending}
+                    >
+                      {pricePending ? "Saving…" : "Save"}
+                    </button>
+                  </div>
+                  {pricing.unitPrice != null ? (
+                    <button
+                      type="button"
+                      className="text-xs text-muted-foreground underline decoration-border underline-offset-2 transition hover:text-foreground"
+                      disabled={pricePending}
+                      onClick={() => void clearPrice()}
+                    >
+                      Clear store price
+                    </button>
+                  ) : null}
+                </form>
+              </details>
+            ) : null}
+            {priceMessage ? (
+              <FlashMessage tone="success">{priceMessage}</FlashMessage>
+            ) : null}
+            {priceError ? (
+              <FlashMessage tone="danger">{priceError}</FlashMessage>
+            ) : null}
           </Panel>
         </div>
 
@@ -434,7 +453,7 @@ export function ProductHubView({ hub }: Props) {
                           </span>
                         </td>
                         <td className={DATA_TD}>
-                          <StatusBadge status={row.stockStatus} />
+                          <StatusText status={row.stockStatus} />
                         </td>
                         <td className={`${DATA_TD_NUMERIC} font-semibold`}>
                           {formatQty(row.quantityAvailable)}
@@ -483,7 +502,7 @@ export function ProductHubView({ hub }: Props) {
               Hide
             </span>
           </summary>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="mt-4 grid divide-y divide-border border-y border-border bg-surface-raised sm:grid-cols-2 sm:divide-x sm:divide-y-0">
             <Panel>
               <PanelTitle title="This store" />
               {activeConfig ? (
@@ -653,7 +672,7 @@ export function ProductHubView({ hub }: Props) {
                               {formatTimestamp(m.createdAt)}
                             </td>
                             <td className={DATA_TD}>
-                              <StatusBadge
+                              <StatusText
                                 status={m.movementType}
                                 label={movementTypeLabel(m.movementType)}
                               />

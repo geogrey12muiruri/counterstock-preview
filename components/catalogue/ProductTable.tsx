@@ -16,18 +16,7 @@ import type {
   ProductRow,
 } from "@/components/catalogue/product-types";
 import { TablePaginationBar } from "@/components/shared/TablePaginationBar";
-import {
-  BRAND_ACTION,
-  SEGMENTED,
-  SEGMENTED_ITEM,
-  SEGMENTED_ITEM_ACTIVE,
-  SEGMENTED_ITEM_IDLE,
-  SURFACE,
-  SURFACE_COUNT,
-  SURFACE_FOOTER,
-  SURFACE_HEADER,
-  SURFACE_TITLE,
-} from "@/lib/ui/data-surface-styles";
+import { BRAND_ACTION } from "@/lib/ui/data-surface-styles";
 import { TABLE_PAGE_SIZE_OPTIONS } from "@/lib/ui/table-pagination";
 import { cn } from "@/lib/utils";
 
@@ -90,49 +79,45 @@ export function ProductTable({
   const activeCount = state.statusCounts.active ?? 0;
   const draftCount = state.statusCounts.draft ?? 0;
   const scopeLabel = showAll ? "in the catalogue" : `enabled at ${storeName}`;
-  const status =
+  const statusSummary =
     state.totalCount === 0
-      ? {
-          tone: "amber" as const,
-          text: showAll
-            ? "The catalogue has no products yet."
-            : `No products are enabled at ${storeName} yet.`,
-        }
-      : {
-          tone: draftCount > 0 ? ("amber" as const) : ("teal" as const),
-          text: [
-            `${state.totalCount} ${state.totalCount === 1 ? "product" : "products"} ${scopeLabel}`,
-            `${activeCount} active`,
-            ...(draftCount > 0 ? [`${draftCount} in draft`] : []),
-          ].join(" · "),
-        };
+      ? showAll
+        ? "The catalogue has no products yet."
+        : `No products are enabled at ${storeName} yet.`
+      : [
+          `${state.totalCount} ${state.totalCount === 1 ? "product" : "products"} ${scopeLabel}`,
+          `${activeCount} active`,
+          ...(draftCount > 0 ? [`${draftCount} in draft`] : []),
+        ].join(" · ");
 
   return (
     <WorkspacePage>
-      <PageIntro
-        title="Products"
-        status={status}
-        actions={
-          <>
-            <ProductImportExport
-              storeId={storeId}
-              showAll={showAll}
-              canWrite={canWrite}
-              onImportComplete={state.onImportComplete}
-            />
-            {canWrite ? (
-              <button
-                type="button"
-                className={BRAND_ACTION}
-                onClick={state.openCreate}
-              >
-                <PlusIcon className="size-4" />
-                Add product
-              </button>
-            ) : null}
-          </>
-        }
-      />
+      <div className="space-y-1">
+        <PageIntro
+          title="Products"
+          actions={
+            <>
+              <ProductImportExport
+                storeId={storeId}
+                showAll={showAll}
+                canWrite={canWrite}
+                onImportComplete={state.onImportComplete}
+              />
+              {canWrite ? (
+                <button
+                  type="button"
+                  className={BRAND_ACTION}
+                  onClick={state.openCreate}
+                >
+                  <PlusIcon className="size-4" />
+                  Add product
+                </button>
+              ) : null}
+            </>
+          }
+        />
+        <p className="text-sm text-muted-foreground">{statusSummary}</p>
+      </div>
 
       {(state.error && state.mode === "idle") || state.message ? (
         <div className="space-y-2">
@@ -148,18 +133,25 @@ export function ProductTable({
       <section
         id="products-table"
         aria-labelledby="products-heading"
-        className={cn(SURFACE, "scroll-mt-6")}
+        className="@container scroll-mt-6"
       >
-        <div className={SURFACE_HEADER}>
-          <h2 id="products-heading" className={SURFACE_TITLE}>
+        <div className="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-end sm:justify-between">
+          <h2
+            id="products-heading"
+            className="text-base font-semibold tracking-tight text-foreground"
+          >
             Catalogue
-            <span className={SURFACE_COUNT}>
+            <span className="ml-2 text-sm font-normal tabular-nums text-muted-foreground">
               {state.filteredTotal === state.totalCount
                 ? state.totalCount
                 : `${state.filteredTotal} of ${state.totalCount}`}
             </span>
           </h2>
-          <div role="group" aria-label="Catalogue scope" className={SEGMENTED}>
+          <div
+            role="group"
+            aria-label="Catalogue scope"
+            className="flex items-center gap-5"
+          >
             {[
               { all: false, label: "This store" },
               { all: true, label: "All catalogue" },
@@ -172,10 +164,10 @@ export function ProductTable({
                   if (showAll !== option.all) state.toggleShowAll();
                 }}
                 className={cn(
-                  SEGMENTED_ITEM,
+                  "min-h-10 border-b-2 px-0.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   showAll === option.all
-                    ? SEGMENTED_ITEM_ACTIVE
-                    : SEGMENTED_ITEM_IDLE,
+                    ? "border-primary text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
               >
                 {option.label}
@@ -209,7 +201,7 @@ export function ProductTable({
 
         {state.filteredTotal > TABLE_PAGE_SIZE_OPTIONS[0] ? (
           <TablePaginationBar
-            className={cn(SURFACE_FOOTER, "mt-0")}
+            className="mt-0 border-t border-border/70 py-3"
             total={state.totalCount}
             filteredTotal={state.filteredTotal}
             pageIndex={state.pageIndex}

@@ -26,7 +26,6 @@ import {
   SURFACE_TD_MUTED,
   SURFACE_TH,
   TONE,
-  TONE_BADGE,
 } from "@/lib/ui/data-surface-styles";
 import { cn } from "@/lib/utils";
 
@@ -42,15 +41,10 @@ type ProductListTableProps = {
   onCreate?: () => void;
 };
 
-function LifecycleBadge({ status }: { status: string }) {
+function LifecycleLabel({ status }: { status: string }) {
   const lifecycle = productLifecycle(status);
   const tone = TONE[lifecycle.tone];
-  return (
-    <span className={cn(TONE_BADGE, tone.badge)}>
-      <span aria-hidden className={cn("size-1.5 rounded-full", tone.dot)} />
-      {lifecycle.label}
-    </span>
-  );
+  return <span className={cn("font-medium", tone.text)}>{lifecycle.label}</span>;
 }
 
 function StoreState({ enabled }: { enabled: boolean | null }) {
@@ -58,19 +52,7 @@ function StoreState({ enabled }: { enabled: boolean | null }) {
     return <span className="text-muted-foreground">Not in this store</span>;
   }
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5",
-        enabled ? "text-foreground" : "text-muted-foreground",
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "size-1.5 rounded-full",
-          enabled ? TONE.teal.dot : TONE.neutral.dot,
-        )}
-      />
+    <span className={enabled ? "text-foreground" : "text-muted-foreground"}>
       {enabled ? "Enabled" : "Disabled"}
     </span>
   );
@@ -180,7 +162,7 @@ export function ProductListTable({
                   {p.brand ? ` · ${p.brand}` : null}
                 </span>
                 <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-                  <LifecycleBadge status={p.status} />
+                  <LifecycleLabel status={p.status} />
                   {p.trackingPolicy !== "none" ? (
                     <span className="text-muted-foreground">
                       {trackingLabel(p.trackingPolicy)}
@@ -192,6 +174,7 @@ export function ProductListTable({
               <div className="shrink-0">
                 <RowActionsMenu
                   label={`Actions for ${name}`}
+                  textTrigger
                   disabled={busyId !== null}
                   items={actionsFor(p)}
                 />
@@ -205,14 +188,21 @@ export function ProductListTable({
         <table className={SURFACE_TABLE}>
           <thead>
             <tr>
-              <th className={SURFACE_TH}>Product</th>
-              <th className={SURFACE_TH}>Category</th>
-              <th className={SURFACE_TH}>Status</th>
-              {showAll ? <th className={SURFACE_TH}>This store</th> : null}
-              <th className={cn(SURFACE_TH, "hidden @4xl:table-cell")}>
+              <th className={cn(SURFACE_TH, "bg-transparent")}>Product</th>
+              <th className={cn(SURFACE_TH, "bg-transparent")}>Category</th>
+              <th className={cn(SURFACE_TH, "bg-transparent")}>Status</th>
+              {showAll ? (
+                <th className={cn(SURFACE_TH, "bg-transparent")}>This store</th>
+              ) : null}
+              <th
+                className={cn(
+                  SURFACE_TH,
+                  "hidden bg-transparent @4xl:table-cell",
+                )}
+              >
                 Tracking
               </th>
-              <th className={cn(SURFACE_TH, "w-12")}>
+              <th className={cn(SURFACE_TH, "w-20 bg-transparent")}>
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
@@ -241,7 +231,7 @@ export function ProductListTable({
                   </td>
                   <td className={SURFACE_TD_MUTED}>{p.categoryName ?? "—"}</td>
                   <td className={SURFACE_TD}>
-                    <LifecycleBadge status={p.status} />
+                    <LifecycleLabel status={p.status} />
                   </td>
                   {showAll ? (
                     <td className={SURFACE_TD}>
@@ -256,6 +246,7 @@ export function ProductListTable({
                   <td className={SURFACE_TD}>
                     <RowActionsMenu
                       label={`Actions for ${name}`}
+                      textTrigger
                       disabled={busyId !== null}
                       items={actionsFor(p)}
                     />
