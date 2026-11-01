@@ -7,7 +7,6 @@ import { PosReceipt, type PosReceiptData } from "@/components/pos/PosReceipt";
 import { FlashMessage } from "@/components/shared/FlashMessage";
 import {
   BTN_GHOST,
-  BTN_PRIMARY,
   DATA_TABLE,
   DATA_TABLE_WRAP,
   DATA_TD,
@@ -16,11 +15,24 @@ import {
   DATA_TH_NUMERIC,
   FIELD_INPUT,
   FIELD_LABEL,
+  FOCUS_RING,
 } from "@/lib/ui/app-shell-styles";
 import { formatMoney, formatQty, formatTimestamp } from "@/lib/ui/format";
 import { BarcodeCameraScanner } from "@/components/scanning/BarcodeCameraScanner";
 import { paymentMethodLabel } from "@/lib/validations/pos";
 import { cn } from "@/lib/utils";
+
+/** Prussian fill — primary till actions on the dark ops ground (not amber boxes). */
+const TILL_BTN_PRIMARY = cn(
+  "inline-flex h-9 items-center justify-center rounded-sm bg-[#003153] px-3 text-sm font-medium text-white transition hover:bg-[#00223a] active:bg-[#00182a] disabled:opacity-60",
+  FOCUS_RING,
+);
+
+/** Quiet remove — text only, no boxed chrome. */
+const TILL_BTN_REMOVE = cn(
+  "inline-flex h-8 items-center justify-center px-1.5 text-xs font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-60",
+  FOCUS_RING,
+);
 
 type WarehouseOpt = { id: string; name: string };
 type CustomerOpt = { id: string; name: string };
@@ -551,7 +563,7 @@ export function TillWorkspace({
     !canCheckout || cart.length === 0 || pending || discountInvalid;
 
   const paymentMethodPicker = (
-    <div className="flex gap-1 rounded-sm border border-border p-1">
+    <div className="flex gap-0.5 rounded-sm border border-border/80 bg-surface-page p-0.5">
       {(
         [
           ["CASH", "Cash"],
@@ -563,9 +575,9 @@ export function TillWorkspace({
           key={value}
           type="button"
           className={cn(
-            "min-h-10 flex-1 rounded-sm px-2 text-sm transition-colors",
+            "min-h-10 flex-1 rounded-[3px] px-2 text-sm transition-colors",
             paymentMethod === value
-              ? "bg-surface-selected font-medium text-foreground"
+              ? "bg-[#003153] font-medium text-white"
               : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
           )}
           aria-pressed={paymentMethod === value}
@@ -600,7 +612,11 @@ export function TillWorkspace({
       {receipt ? (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap gap-2 print:hidden">
-            <button type="button" className={BTN_PRIMARY} onClick={printReceipt}>
+            <button
+              type="button"
+              className={TILL_BTN_PRIMARY}
+              onClick={printReceipt}
+            >
               Print receipt
             </button>
             <button type="button" className={BTN_GHOST} onClick={resetSale}>
@@ -623,7 +639,7 @@ export function TillWorkspace({
                 ref={searchRef}
                 className={cn(
                   FIELD_INPUT,
-                  "h-12 min-w-0 flex-1 text-base",
+                  "h-12 min-w-0 flex-1 border-[#003153]/40 text-base focus-visible:border-[#5C9E93]/60",
                 )}
                 value={query}
                 onChange={(e) => {
@@ -639,7 +655,7 @@ export function TillWorkspace({
               />
               <button
                 type="button"
-                className={cn(BTN_PRIMARY, "min-h-12 shrink-0 px-4")}
+                className={cn(TILL_BTN_PRIMARY, "min-h-12 shrink-0 px-4")}
                 disabled={!canCheckout}
                 onClick={() => setCameraOpen(true)}
               >
@@ -775,7 +791,7 @@ export function TillWorkspace({
               </ul>
             ) : null}
 
-            <div className="flex items-baseline justify-between gap-2 border-b border-border pb-2">
+            <div className="flex items-baseline justify-between gap-2 border-b border-[#003153]/35 pb-2">
               <h2 className="text-sm font-semibold text-foreground">Cart</h2>
               <span className="text-xs tabular-nums text-muted-foreground">
                 {cart.length === 0
@@ -792,95 +808,39 @@ export function TillWorkspace({
 
             {cart.length > 0 ? (
               <ul
-                className="divide-y divide-border border-y border-border sm:hidden"
+                className="divide-y divide-border/80 border-y border-border/80 sm:hidden"
                 aria-label="Cart items"
               >
-                {cart.map((line) => (
-                  <li key={line.skuId} className="min-w-0 py-3">
-                    <div className="flex min-w-0 items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="break-words text-sm font-medium text-foreground">
-                          {line.name}
-                        </p>
-                        <p className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
-                          {line.code}
-                          {line.unitLabel ? ` · ${line.unitLabel}` : ""}
-                        </p>
+                {cart.map((line) => {
+                  const availableHint =
+                    line.stocked && line.available !== null
+                      ? `${formatQty(line.available)} available${line.unitLabel ? ` ${line.unitLabel}` : ""}`
+                      : undefined;
+                  return (
+                    <li key={line.skuId} className="min-w-0 py-3">
+                      <div className="flex min-w-0 items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="break-words text-sm font-medium text-foreground">
+                            {line.name}
+                          </p>
+                          <p className="mt-0.5 break-all font-mono text-[11px] text-muted-foreground">
+                            {line.code}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className={cn(TILL_BTN_REMOVE, "min-h-10 shrink-0")}
+                          onClick={() => removeLine(line.skuId)}
+                          aria-label={`Remove ${line.name} from cart`}
+                        >
+                          Remove
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        className={cn(BTN_GHOST, "min-h-10 shrink-0")}
-                        onClick={() => removeLine(line.skuId)}
-                        aria-label={`Remove ${line.name} from cart`}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    <div className="mt-2 flex items-center gap-3">
-                      <label className="flex w-24 shrink-0 flex-col gap-1">
-                        <span className="sr-only">Quantity</span>
-                        <input
-                          className={cn(FIELD_INPUT, "h-10 text-right")}
-                          type="number"
-                          min={line.quantityMode === "measured" ? 0.0001 : 1}
-                          step={line.quantityMode === "measured" ? "any" : 1}
-                          value={line.quantity}
-                          onChange={(e) =>
-                            setLineQty(line.skuId, Number(e.target.value))
-                          }
-                          aria-label={`Quantity for ${line.name}`}
-                        />
-                      </label>
-                      <p className="min-w-0 flex-1 truncate text-right text-sm tabular-nums text-foreground">
-                        <span className="text-muted-foreground">
-                          {formatMoney(line.unitPrice)} ×{" "}
-                        </span>
-                        <span className="font-medium">
-                          {formatMoney(line.quantity * line.unitPrice)}
-                        </span>
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-            {cart.length > 0 ? (
-              <div className={cn(DATA_TABLE_WRAP, "hidden sm:block")}>
-                <table className={DATA_TABLE}>
-                  <thead>
-                    <tr>
-                      <th className={DATA_TH}>SKU</th>
-                      <th className={DATA_TH}>Product</th>
-                      <th className={DATA_TH_NUMERIC}>Qty</th>
-                      <th className={DATA_TH_NUMERIC}>Price</th>
-                      <th className={DATA_TH_NUMERIC}>Line</th>
-                      <th className={DATA_TH} />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cart.map((line) => (
-                      <tr key={line.skuId}>
-                        <td className={cn(DATA_TD, "font-mono text-xs")}>
-                          {line.code}
-                        </td>
-                        <td className={cn(DATA_TD, "max-w-0")}>
-                          <span className="block break-words">{line.name}</span>
-                          {line.unitLabel ? (
-                            <span className="text-xs text-muted-foreground">
-                              ({line.unitLabel})
-                            </span>
-                          ) : null}
-                          {line.stocked && line.available !== null ? (
-                            <span className="mt-0.5 block text-xs text-muted-foreground">
-                              {formatQty(line.available)} available
-                              {line.unitLabel ? ` ${line.unitLabel}` : ""}
-                            </span>
-                          ) : null}
-                        </td>
-                        <td className={DATA_TD_NUMERIC}>
+                      <div className="mt-2 flex items-center gap-3">
+                        <label className="flex w-[6.5rem] shrink-0 items-center gap-1.5">
+                          <span className="sr-only">Quantity</span>
                           <input
-                            className={cn(FIELD_INPUT, "w-24 text-right")}
+                            className={cn(FIELD_INPUT, "h-10 text-right")}
                             type="number"
                             min={line.quantityMode === "measured" ? 0.0001 : 1}
                             step={line.quantityMode === "measured" ? "any" : 1}
@@ -888,25 +848,109 @@ export function TillWorkspace({
                             onChange={(e) =>
                               setLineQty(line.skuId, Number(e.target.value))
                             }
+                            aria-label={`Quantity for ${line.name}`}
+                            title={availableHint}
                           />
-                        </td>
-                        <td className={DATA_TD_NUMERIC}>
-                          {formatMoney(line.unitPrice)}
-                        </td>
-                        <td className={DATA_TD_NUMERIC}>
-                          {formatMoney(line.quantity * line.unitPrice)}
-                        </td>
-                        <td className={DATA_TD}>
-                          <button
-                            type="button"
-                            className={BTN_GHOST}
-                            onClick={() => removeLine(line.skuId)}
-                          >
-                            Remove
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                          {line.unitLabel ? (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {line.unitLabel}
+                            </span>
+                          ) : null}
+                        </label>
+                        <p className="min-w-0 flex-1 truncate text-right text-sm tabular-nums text-foreground">
+                          <span className="text-muted-foreground">
+                            {formatMoney(line.unitPrice)} ×{" "}
+                          </span>
+                          <span className="font-medium">
+                            {formatMoney(line.quantity * line.unitPrice)}
+                          </span>
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+
+            {cart.length > 0 ? (
+              <div className={cn(DATA_TABLE_WRAP, "hidden sm:block")}>
+                <table className={cn(DATA_TABLE, "min-w-[32rem]")}>
+                  <thead>
+                    <tr>
+                      <th className={DATA_TH}>Product</th>
+                      <th className={DATA_TH_NUMERIC}>Qty</th>
+                      <th className={DATA_TH_NUMERIC}>Price</th>
+                      <th className={DATA_TH_NUMERIC}>Line</th>
+                      <th className={cn(DATA_TH, "w-10")}>
+                        <span className="sr-only">Remove</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cart.map((line) => {
+                      const availableHint =
+                        line.stocked && line.available !== null
+                          ? `${formatQty(line.available)} available${line.unitLabel ? ` ${line.unitLabel}` : ""}`
+                          : undefined;
+                      return (
+                        <tr key={line.skuId}>
+                          <td className={cn(DATA_TD, "max-w-[16rem]")}>
+                            <span className="block truncate font-medium text-foreground">
+                              {line.name}
+                            </span>
+                            <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+                              {line.code}
+                            </span>
+                          </td>
+                          <td className={DATA_TD_NUMERIC}>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <input
+                                className={cn(
+                                  FIELD_INPUT,
+                                  "h-9 w-[4.75rem] text-right",
+                                )}
+                                type="number"
+                                min={
+                                  line.quantityMode === "measured" ? 0.0001 : 1
+                                }
+                                step={
+                                  line.quantityMode === "measured" ? "any" : 1
+                                }
+                                value={line.quantity}
+                                onChange={(e) =>
+                                  setLineQty(line.skuId, Number(e.target.value))
+                                }
+                                aria-label={`Quantity for ${line.name}`}
+                                title={availableHint}
+                              />
+                              {line.unitLabel ? (
+                                <span className="w-8 shrink-0 text-left text-xs font-normal text-muted-foreground">
+                                  {line.unitLabel}
+                                </span>
+                              ) : (
+                                <span className="w-8 shrink-0" aria-hidden />
+                              )}
+                            </div>
+                          </td>
+                          <td className={DATA_TD_NUMERIC}>
+                            {formatMoney(line.unitPrice)}
+                          </td>
+                          <td className={DATA_TD_NUMERIC}>
+                            {formatMoney(line.quantity * line.unitPrice)}
+                          </td>
+                          <td className={cn(DATA_TD, "text-right")}>
+                            <button
+                              type="button"
+                              className={TILL_BTN_REMOVE}
+                              onClick={() => removeLine(line.skuId)}
+                              aria-label={`Remove ${line.name}`}
+                            >
+                              ×
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -914,8 +958,10 @@ export function TillWorkspace({
           </section>
 
           {/* Desktop / large tablet checkout column */}
-          <aside className="hidden flex-col gap-4 border border-border bg-surface p-4 print:hidden xl:sticky xl:top-4 xl:flex">
-            <h2 className="text-sm font-semibold text-foreground">Checkout</h2>
+          <aside className="hidden flex-col gap-4 border border-[#003153]/45 bg-surface p-4 print:hidden xl:sticky xl:top-4 xl:flex">
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">
+              Checkout
+            </h2>
 
             <div className="flex flex-col gap-1 text-sm">
               <div className="flex justify-between gap-3">
@@ -940,9 +986,9 @@ export function TillWorkspace({
                   Discount cannot exceed subtotal.
                 </p>
               ) : null}
-              <div className="flex justify-between gap-3 border-t border-border pt-2 text-base font-medium">
+              <div className="mt-1 flex justify-between gap-3 border-t border-[#003153]/35 pt-3 text-base font-medium">
                 <span>Total</span>
-                <span className="text-lg font-semibold tabular-nums text-foreground">
+                <span className="text-lg font-semibold tabular-nums text-[#5C9E93]">
                   KES {formatMoney(grandTotal)}
                 </span>
               </div>
@@ -987,7 +1033,7 @@ export function TillWorkspace({
 
             <button
               type="button"
-              className={cn(BTN_PRIMARY, "min-h-11 w-full")}
+              className={cn(TILL_BTN_PRIMARY, "min-h-11 w-full")}
               disabled={checkoutDisabled}
               onClick={() => void completeSale()}
             >
@@ -997,11 +1043,11 @@ export function TillWorkspace({
           </div>
 
           {/* Mobile / tablet sticky checkout — core actions only */}
-          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface p-3 print:hidden xl:hidden">
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[#003153]/40 bg-surface p-3 print:hidden xl:hidden">
             <div className="mx-auto flex w-full max-w-[96rem] flex-col gap-2 px-1">
               <details className="group">
                 <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring [&::-webkit-details-marker]:hidden">
-                  <span className="font-semibold tabular-nums text-foreground">
+                  <span className="font-semibold tabular-nums text-[#5C9E93]">
                     KES {formatMoney(grandTotal)}
                   </span>
                   <span className="text-xs text-muted-foreground">
@@ -1067,7 +1113,7 @@ export function TillWorkspace({
               </details>
               <button
                 type="button"
-                className={cn(BTN_PRIMARY, "min-h-12 w-full text-base")}
+                className={cn(TILL_BTN_PRIMARY, "min-h-12 w-full text-base")}
                 disabled={checkoutDisabled}
                 onClick={() => void completeSale()}
               >
