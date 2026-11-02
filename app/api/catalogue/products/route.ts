@@ -38,8 +38,13 @@ export async function POST(request: NextRequest) {
 
   const parsed = createProductBodySchema.safeParse(body.json);
   if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    const detail = first
+      ? `${first.path.length ? `${first.path.join(".")}: ` : ""}${first.message}`
+      : null;
     return catalogueBadRequest(
-      "Provide storeId and a valid product name (and optional SKU).",
+      detail ??
+        "Provide storeId and a valid product name (and optional SKU).",
     );
   }
 

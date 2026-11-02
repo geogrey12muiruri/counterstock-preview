@@ -167,8 +167,8 @@ export function useProductTableState({
         body: JSON.stringify({
           name: draft.name,
           description: draft.description || undefined,
-          brand: draft.brand || null,
-          unitLabel: draft.unitLabel || null,
+          brand: draft.brand.trim() || undefined,
+          unitLabel: draft.unitLabel.trim() || undefined,
           quantityMode: draft.quantityMode,
           type: draft.type,
           categoryId: draft.categoryId || null,

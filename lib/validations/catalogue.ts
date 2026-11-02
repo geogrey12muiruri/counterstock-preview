@@ -9,11 +9,15 @@ import { quantityModeSchema } from "@/lib/validations/quantity";
 export const productTypeSchema = z.enum(["stocked", "non_stocked"]);
 export const trackingPolicySchema = z.enum(["none", "lot", "serial"]);
 
-/** Create: omit empty → undefined. */
+/**
+ * Create: omit empty → undefined.
+ * Accept null as well — clients often send `field || null` for blank optionals.
+ */
 const optionalBrandCreate = z
   .string()
   .trim()
   .max(120)
+  .nullable()
   .optional()
   .transform((v) => (v && v.length > 0 ? v : undefined));
 
@@ -21,6 +25,7 @@ const optionalUnitLabelCreate = z
   .string()
   .trim()
   .max(32)
+  .nullable()
   .optional()
   .transform((v) => (v && v.length > 0 ? v : undefined));
 

@@ -159,4 +159,21 @@ describe("createProductBodySchema", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("treats null brand and unitLabel as omitted optionals", () => {
+    const parsed = createProductBodySchema.safeParse({
+      name: "Pelikan",
+      storeId: "st1",
+      brand: null,
+      unitLabel: null,
+      type: "stocked",
+      trackingPolicy: "lot",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.brand).toBeUndefined();
+      expect(parsed.data.unitLabel).toBeUndefined();
+      expect(parsed.data.trackingPolicy).toBe("lot");
+    }
+  });
 });
