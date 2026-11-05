@@ -2,15 +2,13 @@ import type { PolicyUser } from "@/lib/rbac";
 import { createProductBodySchema } from "@/lib/validations/catalogue";
 import { prisma } from "@/server/db/client";
 import { resolveCatalogueContext } from "@/server/catalogue/catalogue-context";
-import { applyProductLifecycle } from "@/server/catalogue/product-lifecycle-service";
 import { createProduct, type ProductListRow } from "@/server/catalogue/product-service";
 import { initializeOpeningStock } from "@/server/inventory/inventory-commands";
 
 /**
  * First-product onboarding orchestration — composes existing domain commands:
- *   1. createProduct (draft, enabled for the store, generated SKU) — one txn
- *   2. applyProductLifecycle("activate")
- *   3. optional initializeOpeningStock on the store's main warehouse
+ *   1. createProduct (activate + enabled for the store, generated SKU) — one txn
+ *   2. optional initializeOpeningStock on the store's main warehouse
  *
  * The product (active + enabled) is the onboarding milestone. Opening stock is
  * optional and reported separately, so a stock failure never invites the
@@ -92,6 +90,7 @@ export async function createFirstProductForOnboarding(
     name: input.name,
     storeId,
     enableForStore: true,
+    activate: true,
   });
   if (!productBody.success) {
     return {
@@ -122,21 +121,7 @@ export async function createFirstProductForOnboarding(
     };
   }
 
-  const activated = await applyProductLifecycle(actor, created.product.id, {
-    storeId,
-    action: "activate",
-  });
-  if (!activated.ok) {
-    return {
-      ok: false,
-      status: activated.status,
-      code: activated.code,
-      error: activated.error,
-      productId: created.product.id,
-    };
-  }
-
-  const product: ProductListRow = { ...created.product, status: activated.status };
+  const product: ProductListRow = created.product;
 
   if (quantity === null) {
     return { ok: true, product, openingStock: { status: "skipped" } };

@@ -4,6 +4,7 @@ import {
   filterProductInventory,
   inventoryDashboardSummary,
   productInventoryMetrics,
+  productStockStatusLabel,
   type LocationInventoryInput,
 } from "@/lib/inventory/product-inventory-summary";
 
@@ -39,6 +40,7 @@ describe("aggregateProductInventory", () => {
       locationCount: 5,
       stockedLocations: 1,
       zeroStockLocations: 4,
+      hasOpeningAnywhere: false,
       stockStatus: "ok",
     });
     expect(row!.stockStatus).not.toBe("zero");
@@ -69,6 +71,34 @@ describe("aggregateProductInventory", () => {
     expect(rows[0]!.totalAvailable).toBe(0);
     expect(rows[0]!.zeroStockLocations).toBe(2);
     expect(rows[0]!.stockedLocations).toBe(0);
+    expect(rows[0]!.hasOpeningAnywhere).toBe(false);
+  });
+
+  it("tracks hasOpeningAnywhere across locations", () => {
+    const rows = aggregateProductInventory([
+      {
+        productId: "p1",
+        productName: "Empty",
+        skuId: "s1",
+        skuCode: "SKU-1",
+        quantityOnHand: 0,
+        quantityReserved: 0,
+        quantityAvailable: 0,
+        hasOpening: false,
+      },
+      {
+        productId: "p1",
+        productName: "Empty",
+        skuId: "s1",
+        skuCode: "SKU-1",
+        quantityOnHand: 0,
+        quantityReserved: 0,
+        quantityAvailable: 0,
+        hasOpening: true,
+      },
+    ]);
+    expect(rows[0]!.hasOpeningAnywhere).toBe(true);
+    expect(rows[0]!.stockStatus).toBe("zero");
   });
 
   it("aggregates reserved and available across warehouses", () => {
@@ -125,6 +155,26 @@ describe("aggregateProductInventory", () => {
       },
     ]);
     expect(rows).toHaveLength(2);
+  });
+});
+
+describe("productStockStatusLabel", () => {
+  it("distinguishes never-opened zero from restocking", () => {
+    expect(
+      productStockStatusLabel({ stockStatus: "ok", hasOpeningAnywhere: true }),
+    ).toBe("Ready to sell");
+    expect(
+      productStockStatusLabel({
+        stockStatus: "zero",
+        hasOpeningAnywhere: false,
+      }),
+    ).toBe("No opening stock");
+    expect(
+      productStockStatusLabel({
+        stockStatus: "zero",
+        hasOpeningAnywhere: true,
+      }),
+    ).toBe("Need restocking");
   });
 });
 

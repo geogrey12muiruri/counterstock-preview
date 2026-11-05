@@ -101,6 +101,11 @@ export const createProductBodySchema = z
     storeId: z.string().min(1),
     /** Enable the new product in `storeId` (default true). */
     enableForStore: z.boolean().default(true),
+    /**
+     * Activate after create (default true). Only active products may take
+     * new stock in / sales — leaving draft is an explicit opt-out.
+     */
+    activate: z.boolean().default(true),
   })
   .refine(
     (data) =>

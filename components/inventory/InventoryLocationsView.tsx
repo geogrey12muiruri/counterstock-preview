@@ -72,8 +72,8 @@ export function InventoryLocationsView({
   const description = lowStockOnly
     ? "At or below reorder point. Use Actions → Receive or Adjust, or open History."
     : includeZero
-      ? "Including empty warehouses. Use Actions → Set opening (first time), Receive, Adjust, or History."
-      : "Stocked warehouses only. Use Actions for Receive, Adjust, and History — or show empty warehouses to Set opening.";
+      ? "Active products only. Actions → Set opening (first time), Receive, Adjust, or History."
+      : "Stocked warehouses only. Show empty warehouses to Set opening for active products.";
 
   function actionsFor(row: InventoryRow): RowActionItem[] {
     return [

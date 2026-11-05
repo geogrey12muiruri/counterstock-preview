@@ -4,14 +4,12 @@ const {
   resolveCatalogueContext,
   requireOrganizationContext,
   createProduct,
-  applyProductLifecycle,
   initializeOpeningStock,
   warehouseFindFirst,
 } = vi.hoisted(() => ({
   resolveCatalogueContext: vi.fn(),
   requireOrganizationContext: vi.fn(),
   createProduct: vi.fn(),
-  applyProductLifecycle: vi.fn(),
   initializeOpeningStock: vi.fn(),
   warehouseFindFirst: vi.fn(),
 }));
@@ -30,10 +28,6 @@ vi.mock("@/server/tenancy/organization-context", () => ({
 
 vi.mock("@/server/catalogue/product-service", () => ({
   createProduct,
-}));
-
-vi.mock("@/server/catalogue/product-lifecycle-service", () => ({
-  applyProductLifecycle,
 }));
 
 vi.mock("@/server/inventory/inventory-commands", () => ({
@@ -64,12 +58,12 @@ function catalogueContext(organizationId: string, organizationRole = "OWNER") {
   };
 }
 
-const draftProduct = {
+const activeProduct = {
   id: "p1",
   name: "Coca-Cola",
   description: null,
   type: "stocked",
-  status: "draft",
+  status: "active",
   categoryId: null,
   categoryName: null,
   trackingPolicy: "none",
@@ -98,15 +92,13 @@ function allowAs(role: "OWNER" | "ADMIN" | "OPERATOR" = "OWNER") {
 
 function expectNoWrites() {
   expect(createProduct).not.toHaveBeenCalled();
-  expect(applyProductLifecycle).not.toHaveBeenCalled();
   expect(initializeOpeningStock).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   allowAs("OWNER");
-  createProduct.mockResolvedValue({ ok: true, product: draftProduct });
-  applyProductLifecycle.mockResolvedValue({ ok: true, status: "active" });
+  createProduct.mockResolvedValue({ ok: true, product: activeProduct });
   warehouseFindFirst.mockResolvedValue({ id: "whA" });
   initializeOpeningStock.mockResolvedValue({
     ok: true,
@@ -206,7 +198,7 @@ describe("store → organization authority", () => {
 });
 
 describe("product lifecycle composition", () => {
-  it("creates with schema defaults, enabled for the store, generated SKU, then activates in the same store", async () => {
+  it("creates activated and enabled for the store with a generated SKU", async () => {
     const result = await createFirstProductForOnboarding(actor, "storeA", {
       name: "  Coca-Cola  ",
     });
@@ -217,6 +209,7 @@ describe("product lifecycle composition", () => {
       name: "Coca-Cola",
       storeId: "storeA",
       enableForStore: true,
+      activate: true,
       type: "stocked",
       isStockable: true,
       trackingPolicy: "none",
@@ -224,13 +217,9 @@ describe("product lifecycle composition", () => {
       isPurchasable: true,
     });
     expect(body.skuCode).toBeUndefined();
-    expect(applyProductLifecycle).toHaveBeenCalledWith(actor, "p1", {
-      storeId: "storeA",
-      action: "activate",
-    });
     expect(result).toEqual({
       ok: true,
-      product: { ...draftProduct, status: "active" },
+      product: activeProduct,
       openingStock: { status: "skipped" },
     });
   });
@@ -245,7 +234,7 @@ describe("product lifecycle composition", () => {
     expect(initializeOpeningStock).not.toHaveBeenCalled();
   });
 
-  it("propagates createProduct failures without activating", async () => {
+  it("propagates createProduct failures without opening stock", async () => {
     createProduct.mockResolvedValue({
       ok: false,
       status: 409,
@@ -261,28 +250,6 @@ describe("product lifecycle composition", () => {
       status: 409,
       code: "SKU_CODE_TAKEN",
       error: "SKU code already in use.",
-    });
-    expect(applyProductLifecycle).not.toHaveBeenCalled();
-    expect(initializeOpeningStock).not.toHaveBeenCalled();
-  });
-
-  it("activation failure reports the draft product id and skips stock", async () => {
-    applyProductLifecycle.mockResolvedValue({
-      ok: false,
-      status: 404,
-      code: "PRODUCT_NOT_FOUND",
-      error: "Product not found.",
-    });
-    const result = await createFirstProductForOnboarding(actor, "storeA", {
-      name: "Coca-Cola",
-      openingStockQuantity: 5,
-    });
-    expect(result).toEqual({
-      ok: false,
-      status: 404,
-      code: "PRODUCT_NOT_FOUND",
-      error: "Product not found.",
-      productId: "p1",
     });
     expect(initializeOpeningStock).not.toHaveBeenCalled();
   });
@@ -329,7 +296,7 @@ describe("opening stock", () => {
     });
     expect(result).toEqual({
       ok: true,
-      product: { ...draftProduct, status: "active" },
+      product: activeProduct,
       openingStock: {
         status: "failed",
         error: "Warehouse is inactive; stock mutations blocked.",

@@ -240,6 +240,9 @@ export async function importProductsFromCsv(
         skuCode: raw.sku || undefined,
         storeId: options.storeId,
         enableForStore: options.enableForStore,
+        // Import owns a separate activate step so a failed activate still
+        // keeps the draft row (see options.activate below).
+        activate: false,
       });
 
       if (!parsed.success) {

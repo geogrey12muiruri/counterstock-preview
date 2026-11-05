@@ -17,6 +17,8 @@ export type LocationInventoryInput = {
   quantityOnHand: number;
   quantityReserved: number;
   quantityAvailable: number;
+  /** True when OPENING_STOCK exists for this warehouse × SKU. */
+  hasOpening?: boolean;
 };
 
 export type ProductInventorySummary = {
@@ -31,9 +33,20 @@ export type ProductInventorySummary = {
   locationCount: number;
   stockedLocations: number;
   zeroStockLocations: number;
+  /** True if any warehouse location has opening stock set. */
+  hasOpeningAnywhere: boolean;
   /** Aggregate availability only — not location health. */
   stockStatus: "ok" | "zero";
 };
+
+/** Operator-facing label for product stock status. */
+export function productStockStatusLabel(
+  row: Pick<ProductInventorySummary, "stockStatus" | "hasOpeningAnywhere">,
+): string {
+  if (row.stockStatus === "ok") return "Ready to sell";
+  if (!row.hasOpeningAnywhere) return "No opening stock";
+  return "Need restocking";
+}
 
 export type ProductInventoryFilter =
   | "all"
@@ -121,6 +134,7 @@ export function aggregateProductInventory(
       existing.locationCount += 1;
       if (isZeroLocation) existing.zeroStockLocations += 1;
       else existing.stockedLocations += 1;
+      if (row.hasOpening) existing.hasOpeningAnywhere = true;
       existing.stockStatus =
         existing.totalAvailable <= 0 ? "zero" : "ok";
       continue;
@@ -138,6 +152,7 @@ export function aggregateProductInventory(
       locationCount: 1,
       stockedLocations: isZeroLocation ? 0 : 1,
       zeroStockLocations: isZeroLocation ? 1 : 0,
+      hasOpeningAnywhere: row.hasOpening === true,
       stockStatus: row.quantityAvailable <= 0 ? "zero" : "ok",
     });
   }

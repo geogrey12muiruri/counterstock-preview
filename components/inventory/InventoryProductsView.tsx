@@ -18,6 +18,7 @@ import type {
   InventoryProductFilter,
   ProductInventorySummary,
 } from "@/components/inventory/inventory-types";
+import { productStockStatusLabel } from "@/lib/inventory/product-inventory-summary";
 
 type InventoryProductsViewProps = {
   items: ProductInventorySummary[];
@@ -34,19 +35,19 @@ function sectionCopy(filter: InventoryProductFilter): {
       return {
         title: "Products requiring replenishment",
         description:
-          "Nothing left to sell across warehouses. Open a product’s warehouses to set opening stock, receive, or adjust.",
+          "Active products with nothing left to sell. Use Manage stock to set opening (first time) or receive.",
       };
     case "hasZeroLocations":
       return {
         title: "Empty in some warehouses",
         description:
-          "Stock exists somewhere, but at least one warehouse is empty. Manage at warehouses to receive or set opening.",
+          "Stock exists somewhere, but at least one warehouse is empty. Manage stock to receive or set opening.",
       };
     default:
       return {
         title: "Product stock",
         description:
-          "Totals across warehouses. Opening, receive, adjust, and history run on a product at a specific warehouse — use Manage stock.",
+          "Active catalogue only. Create → activate on Products, then set opening here before selling.",
       };
   }
 }
@@ -92,8 +93,8 @@ export function InventoryProductsView({
               />
             ) : (
               <EmptyState
-                title="No stockable products"
-                description="Enable products for this store, or switch to By warehouse to set opening stock."
+                title="No active stockable products"
+                description="Activate products on Products (and enable them for this store), then set opening stock here."
               />
             )}
           </li>
@@ -111,11 +112,7 @@ export function InventoryProductsView({
                 </div>
                 <StatusBadge
                   status={row.stockStatus}
-                  label={
-                    row.stockStatus === "zero"
-                      ? "Need restocking"
-                      : "Ready to sell"
-                  }
+                  label={productStockStatusLabel(row)}
                 />
               </div>
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2">
@@ -183,8 +180,8 @@ export function InventoryProductsView({
                     />
                   ) : (
                     <EmptyState
-                      title="No stockable products"
-                      description="Enable products for this store, or switch to By warehouse to set opening stock."
+                      title="No active stockable products"
+                      description="Activate products on Products (and enable them for this store), then set opening stock here."
                     />
                   )}
                 </td>
@@ -206,11 +203,7 @@ export function InventoryProductsView({
                   <td className={DATA_TD}>
                     <StatusBadge
                       status={row.stockStatus}
-                      label={
-                        row.stockStatus === "zero"
-                          ? "Need restocking"
-                          : "Ready to sell"
-                      }
+                      label={productStockStatusLabel(row)}
                     />
                   </td>
                   <td className={`${DATA_TD_NUMERIC} font-semibold`}>

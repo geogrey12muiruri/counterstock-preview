@@ -363,7 +363,7 @@ export function ProductFormPanel({
       <FormSidePanel
         open={canWrite && mode === "create"}
         title="New product"
-        description="Creates a draft in the global catalogue and enables it for this store."
+        description="Create → activate → set opening stock → sell. Only active products can take stock in."
         onClose={onClose}
         closeDisabled={pending}
         footer={
@@ -382,7 +382,11 @@ export function ProductFormPanel({
               className={BTN_PRIMARY}
               disabled={pending}
             >
-              {pending ? "Creating…" : "Create product"}
+              {pending
+                ? "Creating…"
+                : draft.activateOnCreate
+                  ? "Create & activate"
+                  : "Create as draft"}
             </button>
           </>
         }
@@ -399,6 +403,29 @@ export function ProductFormPanel({
             categories={categories}
             pending={pending}
           />
+          <label className="flex items-start gap-2 text-sm text-muted-foreground sm:col-span-2">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={draft.activateOnCreate}
+              onChange={(e) =>
+                setDraft((d) => ({
+                  ...d,
+                  activateOnCreate: e.target.checked,
+                }))
+              }
+              disabled={pending}
+            />
+            <span>
+              <span className="font-medium text-foreground">
+                Activate when creating
+              </span>
+              <span className="mt-0.5 block text-xs">
+                Required before Set opening, receive, or sell. Leave unchecked
+                only when you still need to review the draft.
+              </span>
+            </span>
+          </label>
           {error && mode === "create" ? (
             <FlashMessage tone="danger" className="sm:col-span-2">
               {error}

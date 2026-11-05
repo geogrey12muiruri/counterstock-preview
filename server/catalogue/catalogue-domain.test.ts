@@ -176,4 +176,16 @@ describe("createProductBodySchema", () => {
       expect(parsed.data.trackingPolicy).toBe("lot");
     }
   });
+
+  it("defaults activate to true so new products are stock-ready", () => {
+    const parsed = createProductBodySchema.safeParse({
+      name: "Pelikan",
+      storeId: "st1",
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.activate).toBe(true);
+      expect(parsed.data.enableForStore).toBe(true);
+    }
+  });
 });

@@ -28,6 +28,10 @@ import {
   skuHasFractionalOpenLineQuantities,
 } from "@/server/catalogue/quantity-policy";
 import { lockSkusForUpdate } from "@/server/catalogue/sku-lock";
+import {
+  transitionProductInTx,
+  type ProductLifecycleResult,
+} from "@/server/catalogue/product-lifecycle-service";
 import { findUsedSkuIds, isSkuUsed } from "@/server/catalogue/sku-usage";
 
 export type ProductListRow = {
@@ -242,30 +246,44 @@ export async function createProduct(
           storeConfigs: { where: { storeId: input.storeId }, take: 1 },
         },
       });
-      return product;
+
+      let status = product.status;
+      if (input.activate) {
+        const life = await transitionProductInTx(tx, organizationId, product.id, {
+          action: "activate",
+        });
+        if (!life.ok) {
+          throw Object.assign(new Error(life.error), {
+            catalogueFailure: life,
+          });
+        }
+        status = life.status;
+      }
+
+      return { product, status };
     });
 
-    const cfg = created.storeConfigs[0] ?? null;
+    const cfg = created.product.storeConfigs[0] ?? null;
 
     return {
       ok: true,
       product: {
-        id: created.id,
-        name: created.name,
-        description: created.description,
-        brand: created.brand,
-        unitLabel: created.unitLabel,
-        quantityMode: created.quantityMode,
-        type: created.type,
+        id: created.product.id,
+        name: created.product.name,
+        description: created.product.description,
+        brand: created.product.brand,
+        unitLabel: created.product.unitLabel,
+        quantityMode: created.product.quantityMode,
+        type: created.product.type,
         status: created.status,
-        categoryId: created.categoryId,
-        categoryName: created.category?.name ?? null,
-        trackingPolicy: created.trackingPolicy,
-        isStockable: created.type === "stocked",
-        isSellable: created.isSellable,
-        isPurchasable: created.isPurchasable,
-        skuId: created.sku!.id,
-        skuCode: created.sku!.code,
+        categoryId: created.product.categoryId,
+        categoryName: created.product.category?.name ?? null,
+        trackingPolicy: created.product.trackingPolicy,
+        isStockable: created.product.type === "stocked",
+        isSellable: created.product.isSellable,
+        isPurchasable: created.product.isPurchasable,
+        skuId: created.product.sku!.id,
+        skuCode: created.product.sku!.code,
         skuLocked: false,
         storeEnabled: cfg?.enabled ?? null,
         salesEnabled: cfg?.salesEnabled ?? null,
@@ -273,6 +291,9 @@ export async function createProduct(
       },
     };
   } catch (err) {
+    const lifeFail = (err as { catalogueFailure?: ProductLifecycleResult })
+      .catalogueFailure;
+    if (lifeFail && lifeFail.ok === false) return lifeFail;
     if (isUniqueViolation(err)) {
       return catalogueFail(409, "SKU_CODE_TAKEN", "SKU code already in use.");
     }

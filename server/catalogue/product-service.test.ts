@@ -120,6 +120,8 @@ const baseCreate = {
   isPurchasable: true,
   storeId: "st1",
   enableForStore: true,
+  /** Unit tests exercise create without lifecycle; API/form default activate via Zod. */
+  activate: false,
 };
 
 describe("createProduct", () => {

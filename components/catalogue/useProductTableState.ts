@@ -178,14 +178,23 @@ export function useProductTableState({
           skuCode: draft.skuCode || undefined,
           storeId,
           enableForStore: true,
+          activate: draft.activateOnCreate,
         }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as {
+        error?: string;
+        product?: { status?: string };
+      };
       if (!res.ok) {
         setError(data.error ?? "Could not create product.");
         return;
       }
-      setMessage("Product created (draft) and enabled for this store.");
+      const activated = data.product?.status === "active";
+      setMessage(
+        activated
+          ? "Product created and activated for this store. Set opening stock on Inventory when ready."
+          : "Product created as draft and enabled for this store. Activate it before setting opening stock or selling.",
+      );
       setMode("idle");
       router.refresh();
     } catch {

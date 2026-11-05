@@ -36,6 +36,8 @@ export type ProductDraft = {
   isSellable: boolean;
   isPurchasable: boolean;
   skuCode: string;
+  /** Create only — activate so inventory/stock-in is allowed. */
+  activateOnCreate: boolean;
   enabled: boolean;
   salesEnabled: boolean;
   purchasingEnabled: boolean;
@@ -58,6 +60,7 @@ export function emptyProductDraft(): ProductDraft {
     isSellable: true,
     isPurchasable: true,
     skuCode: "",
+    activateOnCreate: true,
     enabled: true,
     salesEnabled: true,
     purchasingEnabled: true,
@@ -82,6 +85,7 @@ export function draftFromProduct(p: ProductRow): ProductDraft {
     isSellable: p.isSellable,
     isPurchasable: p.isPurchasable,
     skuCode: p.skuCode,
+    activateOnCreate: true,
     enabled: p.storeEnabled ?? true,
     salesEnabled: p.salesEnabled ?? true,
     purchasingEnabled: p.purchasingEnabled ?? true,

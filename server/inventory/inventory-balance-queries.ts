@@ -161,6 +161,9 @@ async function buildInventoryLocationItems(
       ),
     );
 
+  // Operational inventory only: active + store-enabled + stocked.
+  // Draft/inactive products stay on Products until activated — they must not
+  // appear as "Need restocking" or offer Set opening.
   const enabledConfigs = await prisma.productStoreConfiguration.findMany({
     where: {
       storeId,
@@ -168,6 +171,7 @@ async function buildInventoryLocationItems(
       product: {
         organizationId: store.organizationId,
         type: "stocked",
+        status: "active",
         ...(searchOr && !queryTouchesWarehouse ? { OR: searchOr } : {}),
       },
     },
@@ -430,7 +434,18 @@ export async function listInventoryProductSummaries(
       lowStock: false,
     });
 
-    const aggregated = aggregateProductInventory(locations);
+    const aggregated = aggregateProductInventory(
+      locations.map((row) => ({
+        productId: row.productId,
+        productName: row.productName,
+        skuId: row.skuId,
+        skuCode: row.skuCode,
+        quantityOnHand: row.quantityOnHand,
+        quantityReserved: row.quantityReserved,
+        quantityAvailable: row.quantityAvailable,
+        hasOpening: row.hasOpening,
+      })),
+    );
     const filtered = filterProductInventory(
       aggregated,
       opts.productFilter ?? "all",

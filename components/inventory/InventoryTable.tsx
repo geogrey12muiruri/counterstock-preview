@@ -291,8 +291,8 @@ export function InventoryTable({
           </div>
           <p className="text-xs text-muted-foreground">
             {view === "products"
-              ? "Catalogue totals — Manage stock opens warehouse actions"
-              : "Warehouse rows — Actions: Set opening · Receive · Adjust · History"}
+              ? "Active products — Manage stock opens warehouse actions"
+              : "Active products by warehouse — Set opening · Receive · Adjust · History"}
           </p>
         </div>
 
