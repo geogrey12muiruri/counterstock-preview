@@ -62,10 +62,15 @@ vi.mock("@/server/tenancy/store-access", () => ({
   canInStore: canInStoreMock,
 }));
 
-vi.mock("@/server/catalogue/commitment-eligibility", () => ({
-  assertCommitmentAllowed: assertCommitmentMock,
-  loadSkuProductState: loadProductStateMock,
-}));
+vi.mock("@/server/catalogue/commitment-eligibility", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/server/catalogue/commitment-eligibility")>();
+  return {
+    ...actual,
+    assertCommitmentAllowed: assertCommitmentMock,
+    loadSkuProductState: loadProductStateMock,
+  };
+});
 
 import { completePosSale } from "@/server/pos/pos-checkout";
 import { hashPosCheckoutPayload } from "@/server/pos/pos-idempotency";
@@ -166,6 +171,8 @@ describe("completePosSale", () => {
             status: "active",
             quantityMode: "discrete",
             unitLabel: "pcs",
+            name: "Item",
+            code: "SKU-1",
           },
         ],
       ]),
@@ -588,6 +595,8 @@ describe("completePosSale", () => {
             status: "active",
             quantityMode: "measured",
             unitLabel: "m",
+            name: "Item",
+            code: "SKU-1",
           },
         ],
       ]),
@@ -679,6 +688,8 @@ describe("completePosSale", () => {
             status: "active",
             quantityMode: "measured",
             unitLabel: "m",
+            name: "Item",
+            code: "SKU-1",
           },
         ],
       ]),

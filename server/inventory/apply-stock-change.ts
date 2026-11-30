@@ -1,6 +1,7 @@
 import { Prisma, type StockMovementType } from "@prisma/client";
 import { Prisma as PrismaNamespace } from "@prisma/client";
 import { fail } from "@/server/inventory/inventory-errors";
+import { assertOpeningStockNotYetSet } from "@/server/inventory/opening-stock-exclusivity";
 import { lockInventoryBalance } from "@/server/inventory/reserve-stock";
 import type { StockAdjustmentReasonValue } from "@/lib/validations/inventory";
 
@@ -71,7 +72,14 @@ export async function applyStockChange(
     );
   }
 
+  // Serialize writers for this warehouse×SKU. ensureRow inserts a 0/0 balance
+  // when absent so FOR UPDATE always has a real row (absent-row phantom avoided).
   const row = await lockInventoryBalance(tx, input.warehouseId, input.skuId);
+
+  // G1: exclusivity check must run under the balance lock, not before it.
+  if (input.movementType === "OPENING_STOCK") {
+    await assertOpeningStockNotYetSet(tx, input.warehouseId, input.skuId);
+  }
 
   const before = row.quantityOnHand;
   const reserved = row.quantityReserved;

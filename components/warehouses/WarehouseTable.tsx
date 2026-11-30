@@ -479,7 +479,7 @@ export function WarehouseTable({
         <ConfirmDialog
           open
           title={`Deactivate ${deactivateTarget.name}?`}
-          description="This will mark the warehouse inactive. It will no longer be available for new stock operations until reactivated."
+          description="Inactive warehouses cannot receive new stock operations. Deactivation is blocked while this warehouse still has open sales orders, reservations, transfers, or purchase orders."
           confirmLabel="Deactivate"
           cancelLabel="Back"
           destructive

@@ -10,11 +10,12 @@ import { initializeOpeningStock } from "@/server/inventory/inventory-commands";
  *   1. createProduct (activate + enabled for the store, generated SKU) — one txn
  *   2. optional initializeOpeningStock on the store's main warehouse
  *
- * The product (active + enabled) is the onboarding milestone. Opening stock is
- * optional and reported separately, so a stock failure never invites the
- * caller to create the product again. Each step keeps its own authorization
- * and derives the organization from the same store; the pre-flight below only
- * guarantees no write happens for a store the actor cannot write to.
+ * The product (active + enabled) is the workspace-access milestone. Opening
+ * stock is optional here (preferred path is `/onboarding/stock`) and reported
+ * separately so a stock failure never invites the caller to create the product
+ * again. Each step keeps its own authorization and derives the organization
+ * from the same store; the pre-flight below only guarantees no write happens
+ * for a store the actor cannot write to.
  */
 
 export const OPENING_STOCK_QUANTITY_MESSAGE =

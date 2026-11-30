@@ -1,0 +1,5 @@
+warehouse,sku,quantity,notes,mode
+Main warehouse,SKU-COFFEE-BEANS-1KG,48,PO-1042 supplier receipt,receipt
+Main warehouse,SKU-SUGAR-WHITE-1KG,100,PO-1042 supplier receipt,receipt
+East Depot,SKU-TEA-EARLGREY-500G,24,Transfer-in follow-up receipt after opening,receipt
+Cold Store,SKU-BUTTER-UNSALTED-250G,36,PO-1048 chilled receipt,receipt

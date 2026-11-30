@@ -11,6 +11,7 @@ import { assertPhysicalMutationAllowed } from "@/server/inventory/inventory-comm
 import {
   assertCommitmentAllowed,
   loadSkuProductState,
+  productLineSnapshotFields,
 } from "@/server/catalogue/commitment-eligibility";
 import {
   fail,
@@ -235,12 +236,16 @@ export async function createOrder(
           notes: input.notes ?? null,
           createdById: actor.id,
           lines: {
-            create: lines.map((l) => ({
-              organizationId,
-              skuId: l.skuId,
-              quantity: new Prisma.Decimal(l.quantity),
-              unitPrice: new Prisma.Decimal(l.unitPrice),
-            })),
+            create: lines.map((l) => {
+              const product = products.get(l.skuId)!;
+              return {
+                organizationId,
+                skuId: l.skuId,
+                quantity: new Prisma.Decimal(l.quantity),
+                unitPrice: new Prisma.Decimal(l.unitPrice),
+                ...productLineSnapshotFields(product),
+              };
+            }),
           },
         },
         select: { id: true, status: true },
@@ -311,6 +316,9 @@ export async function updateDraftOrder(
       if (current?.status !== "DRAFT") {
         fail("ORDER_INVALID_STATUS", "Only draft orders can be edited.");
       }
+      let products:
+        | Awaited<ReturnType<typeof loadSkuProductState>>
+        | null = null;
       if (lines) {
         await assertCommitmentAllowed(tx, {
           organizationId: existing.store.organizationId,
@@ -319,6 +327,17 @@ export async function updateDraftOrder(
           operation: "sale",
           lock: "share",
         });
+        products = await loadSkuProductState(
+          tx,
+          existing.store.organizationId,
+          lines.map((l) => l.skuId),
+        );
+        for (const line of lines) {
+          assertQuantityForProductMode(
+            line.quantity,
+            products.get(line.skuId)!.quantityMode,
+          );
+        }
       }
       await tx.salesOrder.update({
         where: { id: orderId },
@@ -327,16 +346,20 @@ export async function updateDraftOrder(
           ...(customerId !== undefined ? { customerId } : {}),
         },
       });
-      if (lines) {
+      if (lines && products) {
         await tx.salesOrderLine.deleteMany({ where: { orderId } });
         await tx.salesOrderLine.createMany({
-          data: lines.map((l) => ({
-            organizationId: existing.store.organizationId,
-            orderId,
-            skuId: l.skuId,
-            quantity: new Prisma.Decimal(l.quantity),
-            unitPrice: new Prisma.Decimal(l.unitPrice),
-          })),
+          data: lines.map((l) => {
+            const product = products!.get(l.skuId)!;
+            return {
+              organizationId: existing.store.organizationId,
+              orderId,
+              skuId: l.skuId,
+              quantity: new Prisma.Decimal(l.quantity),
+              unitPrice: new Prisma.Decimal(l.unitPrice),
+              ...productLineSnapshotFields(product),
+            };
+          }),
         });
       }
     });

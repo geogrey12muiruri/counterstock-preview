@@ -175,6 +175,7 @@ describe("product state and freshness", () => {
     expect(await resolveOnboardingState(user)).toEqual({
       kind: "complete",
       organizationId: "org1",
+      storeId: "s1",
       isFreshOrganization: false,
     });
     expect(productCount).not.toHaveBeenCalled();

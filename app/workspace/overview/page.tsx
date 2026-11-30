@@ -51,7 +51,7 @@ export default async function WorkspaceOverviewPage({
 
   const firstName = user.name?.trim().split(/\s+/)[0] || null;
 
-  // Till CTA lives on Today's till when that section is shown — avoid a second Open till.
+  // Single till CTA: on Today's sales when that section shows; otherwise heading.
   const headingAction = firstAlert
     ? {
         label: `Review ${firstAlert.label.toLowerCase()}`,
@@ -74,14 +74,16 @@ export default async function WorkspaceOverviewPage({
         action={headingAction}
       />
 
+      <OverviewMetricStrip signals={signals} />
+
+      <OverviewAttentionTable items={dashboard.attentionItems} />
+
       {dashboard.salesPulse ? (
         <OverviewSalesSection
           pulse={dashboard.salesPulse}
           canCheckout={dashboard.canCheckout}
         />
       ) : null}
-
-      <OverviewMetricStrip signals={signals} />
 
       {signals.length === 0 && !dashboard.salesPulse ? (
         <p className="border-y border-border py-4 text-sm text-muted-foreground">
@@ -90,7 +92,6 @@ export default async function WorkspaceOverviewPage({
         </p>
       ) : null}
 
-      <OverviewAttentionTable items={dashboard.attentionItems} />
       <OverviewInventorySection
         rows={dashboard.inventorySituation}
         warehouses={dashboard.warehouses}

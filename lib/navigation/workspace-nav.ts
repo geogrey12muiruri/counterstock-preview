@@ -48,6 +48,12 @@ export const WORKSPACE_NAV: WorkspaceNavItem[] = [
   { href: "/workspace/team", label: "Team", group: "administration" },
   { href: "/workspace/account", label: "Account", group: "administration" },
   {
+    href: "/workspace/setup",
+    label: "Setup Agent",
+    group: "administration",
+    adminOnly: true,
+  },
+  {
     href: "/workspace/billing",
     label: "Billing",
     group: "administration",
@@ -61,7 +67,8 @@ export const WORKSPACE_NAV: WorkspaceNavItem[] = [
   },
 ];
 
-export const WORKSPACE_BRAND_HOME = "/workspace/overview";
+/** Brand mark / home control — Inventory ops (matches `/workspace` index). */
+export const WORKSPACE_BRAND_HOME = "/workspace/inventory";
 
 export function workspaceNavForRole(canManageStore: boolean): WorkspaceNavItem[] {
   return WORKSPACE_NAV.filter((item) => !item.adminOnly || canManageStore);

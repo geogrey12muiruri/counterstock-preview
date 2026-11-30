@@ -46,7 +46,12 @@ export type InventoryErrorCode =
   | "NOT_STOCKED"
   | "STORE_NOT_ENABLED"
   | "STORE_SALES_DISABLED"
-  | "STORE_PURCHASING_DISABLED";
+  | "STORE_PURCHASING_DISABLED"
+  | "IMPORT_BATCH_NOT_FOUND"
+  | "IMPORT_BATCH_EXPIRED"
+  | "IMPORT_FINGERPRINT_CONFLICT"
+  | "WAREHOUSE_HAS_OPEN_COMMITMENTS"
+  | "LAST_ACTIVE_WAREHOUSE";
 
 export class InventoryError extends Error {
   readonly code: InventoryErrorCode;
@@ -73,6 +78,7 @@ export function inventoryErrorHttpStatus(code: InventoryErrorCode): number {
     case "CUSTOMER_NOT_FOUND":
     case "PO_NOT_FOUND":
     case "SUPPLIER_NOT_FOUND":
+    case "IMPORT_BATCH_NOT_FOUND":
       return 404;
     case "INVALID_QUANTITY":
     case "NOOP_ADJUSTMENT":
@@ -90,7 +96,12 @@ export function inventoryErrorHttpStatus(code: InventoryErrorCode): number {
     case "OVER_RECEIVE":
       return 422;
     case "IDEMPOTENCY_KEY_REUSE":
+    case "IMPORT_BATCH_EXPIRED":
+    case "IMPORT_FINGERPRINT_CONFLICT":
+    case "WAREHOUSE_HAS_OPEN_COMMITMENTS":
       return 409;
+    case "LAST_ACTIVE_WAREHOUSE":
+      return 400;
     default:
       return 409;
   }

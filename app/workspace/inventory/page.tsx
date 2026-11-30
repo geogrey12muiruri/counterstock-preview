@@ -112,6 +112,7 @@ export default async function WorkspaceInventoryPage({
       canWrite={await canInStore(user, "stock.write", store.id)}
       locationMetrics={locationMetrics}
       productMetrics={productMetrics}
+      initialImportOpen={flat.import === "1"}
       filters={{
         ...(filterWarehouseId ? { warehouseId: filterWarehouseId } : {}),
         ...(filterQ ? { q: filterQ } : {}),

@@ -22,9 +22,9 @@ import { BarcodeCameraScanner } from "@/components/scanning/BarcodeCameraScanner
 import { paymentMethodLabel } from "@/lib/validations/pos";
 import { cn } from "@/lib/utils";
 
-/** Prussian fill — primary till actions on the dark ops ground (not amber boxes). */
+/** Prussian fill — primary till actions (tokenized for light workspace). */
 const TILL_BTN_PRIMARY = cn(
-  "inline-flex h-9 items-center justify-center rounded-sm bg-[#003153] px-3 text-sm font-medium text-white transition hover:bg-[#00223a] active:bg-[#00182a] disabled:opacity-60",
+  "inline-flex h-9 items-center justify-center rounded-sm bg-till-primary px-3 text-sm font-medium text-till-primary-foreground transition hover:bg-till-primary-hover active:opacity-90 disabled:opacity-60",
   FOCUS_RING,
 );
 
@@ -577,7 +577,7 @@ export function TillWorkspace({
           className={cn(
             "min-h-10 flex-1 rounded-[3px] px-2 text-sm transition-colors",
             paymentMethod === value
-              ? "bg-[#003153] font-medium text-white"
+              ? "bg-till-primary font-medium text-till-primary-foreground"
               : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
           )}
           aria-pressed={paymentMethod === value}
@@ -594,7 +594,7 @@ export function TillWorkspace({
       header={
         <PageHeader
           title="Till"
-          description={storeName}
+          description={`Scan or search, build the cart, take payment · ${storeName}`}
         />
       }
     >
@@ -639,7 +639,7 @@ export function TillWorkspace({
                 ref={searchRef}
                 className={cn(
                   FIELD_INPUT,
-                  "h-12 min-w-0 flex-1 border-[#003153]/40 text-base focus-visible:border-[#5C9E93]/60",
+                  "h-12 min-w-0 flex-1 border-till-primary/35 text-base focus-visible:border-till-primary/70",
                 )}
                 value={query}
                 onChange={(e) => {
@@ -791,7 +791,7 @@ export function TillWorkspace({
               </ul>
             ) : null}
 
-            <div className="flex items-baseline justify-between gap-2 border-b border-[#003153]/35 pb-2">
+            <div className="flex items-baseline justify-between gap-2 border-b border-border pb-2">
               <h2 className="text-sm font-semibold text-foreground">Cart</h2>
               <span className="text-xs tabular-nums text-muted-foreground">
                 {cart.length === 0
@@ -958,7 +958,7 @@ export function TillWorkspace({
           </section>
 
           {/* Desktop / large tablet checkout column */}
-          <aside className="hidden flex-col gap-4 border border-[#003153]/45 bg-surface p-4 print:hidden xl:sticky xl:top-4 xl:flex">
+          <aside className="hidden flex-col gap-4 border border-border bg-surface p-4 shadow-sm print:hidden xl:sticky xl:top-4 xl:flex">
             <h2 className="text-sm font-semibold tracking-tight text-foreground">
               Checkout
             </h2>
@@ -986,9 +986,9 @@ export function TillWorkspace({
                   Discount cannot exceed subtotal.
                 </p>
               ) : null}
-              <div className="mt-1 flex justify-between gap-3 border-t border-[#003153]/35 pt-3 text-base font-medium">
+              <div className="mt-1 flex justify-between gap-3 border-t border-border pt-3 text-base font-medium">
                 <span>Total</span>
-                <span className="text-lg font-semibold tabular-nums text-[#5C9E93]">
+                <span className="text-lg font-semibold tabular-nums text-till-primary">
                   KES {formatMoney(grandTotal)}
                 </span>
               </div>
@@ -1043,11 +1043,11 @@ export function TillWorkspace({
           </div>
 
           {/* Mobile / tablet sticky checkout — core actions only */}
-          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[#003153]/40 bg-surface p-3 print:hidden xl:hidden">
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface p-3 shadow-[0_-4px_16px_rgb(28_25_23/0.08)] print:hidden xl:hidden">
             <div className="mx-auto flex w-full max-w-[96rem] flex-col gap-2 px-1">
               <details className="group">
                 <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring [&::-webkit-details-marker]:hidden">
-                  <span className="font-semibold tabular-nums text-[#5C9E93]">
+                  <span className="font-semibold tabular-nums text-till-primary">
                     KES {formatMoney(grandTotal)}
                   </span>
                   <span className="text-xs text-muted-foreground">
@@ -1122,11 +1122,12 @@ export function TillWorkspace({
             </div>
           </div>
 
-          <details className="border-y border-border print:hidden">
-            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring [&::-webkit-details-marker]:hidden">
-              <span>Sales history</span>
-              <span className="text-xs font-normal text-muted-foreground">
-                {historyTotal} {historyTotal === 1 ? "sale" : "sales"}
+          <details className="border-t border-border print:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-2.5 text-sm font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring [&::-webkit-details-marker]:hidden">
+              <span>Earlier sales</span>
+              <span className="text-xs font-normal">
+                {historyTotal} {historyTotal === 1 ? "sale" : "sales"} · open to
+                search
               </span>
             </summary>
             <aside className="flex flex-col gap-3 border-t border-border py-4">

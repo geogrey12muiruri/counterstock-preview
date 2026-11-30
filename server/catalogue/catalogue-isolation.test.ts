@@ -264,6 +264,7 @@ describe("Products — org isolation", () => {
       isStockable: true,
       isSellable: true,
       isPurchasable: true,
+      activate: true,
       categoryId: CAT_B,
       storeId: STORE_A,
       enableForStore: true,

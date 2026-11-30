@@ -114,8 +114,14 @@ describe("inventory commands (mocked)", () => {
     });
     expect(first.ok).toBe(true);
 
-    findFirstMovement.mockResolvedValue({ id: "m-open" });
-    applyStockChangeMock.mockClear();
+    // Exclusivity is enforced inside applyStockChange (under the balance lock).
+    applyStockChangeMock.mockRejectedValue(
+      new InventoryError(
+        "OPENING_ALREADY_SET",
+        "Opening stock already set for this warehouse and SKU.",
+        409,
+      ),
+    );
 
     const second = await initializeOpeningStock(actor, {
       warehouseId: "w1",
@@ -124,7 +130,51 @@ describe("inventory commands (mocked)", () => {
     });
     expect(second.ok).toBe(false);
     if (!second.ok) expect(second.code).toBe("OPENING_ALREADY_SET");
-    expect(applyStockChangeMock).not.toHaveBeenCalled();
+    expect(applyStockChangeMock).toHaveBeenCalled();
+  });
+
+  it("maps G1 unique-index P2002 (rehearsal fields-only meta) to OPENING_ALREADY_SET", async () => {
+    const { Prisma } = await import("@prisma/client");
+    applyStockChangeMock.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+        code: "P2002",
+        clientVersion: "6.19.0",
+        meta: {
+          modelName: "StockMovement",
+          target: ["warehouseId", "skuId"],
+        },
+      }),
+    );
+
+    const result = await initializeOpeningStock(actor, {
+      warehouseId: "w1",
+      skuId: "s1",
+      quantity: 10,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      status: 409,
+      code: "OPENING_ALREADY_SET",
+    });
+  });
+
+  it("does not map unrelated P2002 to OPENING_ALREADY_SET", async () => {
+    const { Prisma } = await import("@prisma/client");
+    applyStockChangeMock.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+        code: "P2002",
+        clientVersion: "6.19.0",
+        meta: { modelName: "Sku", target: ["organizationId", "code"] },
+      }),
+    );
+
+    await expect(
+      initializeOpeningStock(actor, {
+        warehouseId: "w1",
+        skuId: "s1",
+        quantity: 10,
+      }),
+    ).rejects.toMatchObject({ code: "P2002" });
   });
 
   it("receives stock after opening", async () => {

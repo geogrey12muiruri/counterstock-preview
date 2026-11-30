@@ -112,11 +112,7 @@ export function productLifecycle(status: string) {
   );
 }
 
-export function trackingLabel(policy: string): string {
-  if (policy === "lot") return "Lot tracked";
-  if (policy === "serial") return "Serial tracked";
-  return "Not tracked";
-}
+export { trackingPolicyLabel as trackingLabel } from "@/lib/catalogue/tracking-policy";
 
 /** Existing catalogue lifecycle transitions — do not invent new ones. */
 export function lifecycleActions(

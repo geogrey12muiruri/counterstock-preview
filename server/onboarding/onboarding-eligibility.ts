@@ -30,7 +30,13 @@ export type OnboardingState =
       storeId: string;
       isFreshOrganization: boolean;
     }
-  | { kind: "complete"; organizationId: string; isFreshOrganization: false };
+  | {
+      kind: "complete";
+      organizationId: string;
+      /** Routing selector for Ready / Stock interstitial — never proof of access. */
+      storeId: string;
+      isFreshOrganization: false;
+    };
 
 type EligibleMembership = { organizationId: string };
 
@@ -143,7 +149,13 @@ export async function resolveOnboardingState(
   });
 
   if (activeEnabled) {
-    return { kind: "complete", organizationId, isFreshOrganization: false };
+    const storeId = await selectOnboardingStore(user, organizationId, stores);
+    return {
+      kind: "complete",
+      organizationId,
+      storeId,
+      isFreshOrganization: false,
+    };
   }
 
   const [storeId, fresh] = await Promise.all([

@@ -176,7 +176,7 @@ export function RowActionsMenu({
                 left: style?.left ?? 0,
                 visibility: style ? "visible" : "hidden",
               }}
-              className="dark z-[80] min-w-[10.5rem] overflow-hidden rounded-sm border border-border bg-surface-raised py-1 text-foreground shadow-lg"
+              className="z-[80] min-w-[10.5rem] overflow-hidden rounded-sm border border-border bg-surface-raised py-1 text-foreground shadow-lg"
             >
               {items.map((item) => (
                 <button

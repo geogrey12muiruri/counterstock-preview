@@ -6,13 +6,14 @@ import { InventoryError } from "@/server/inventory/inventory-errors";
 const executeRaw = vi.fn();
 const queryRaw = vi.fn();
 const movementCreate = vi.fn();
+const movementFindFirst = vi.fn();
 const balanceUpdate = vi.fn();
 
 function tx() {
   return {
     $executeRaw: executeRaw,
     $queryRaw: queryRaw,
-    stockMovement: { create: movementCreate },
+    stockMovement: { create: movementCreate, findFirst: movementFindFirst },
     inventoryBalance: { update: balanceUpdate },
   };
 }
@@ -33,6 +34,7 @@ describe("applyStockChange", () => {
     vi.clearAllMocks();
     executeRaw.mockResolvedValue(1);
     movementCreate.mockResolvedValue({ id: "m1" });
+    movementFindFirst.mockResolvedValue(null);
     balanceUpdate.mockResolvedValue({});
   });
 
@@ -59,6 +61,42 @@ describe("applyStockChange", () => {
       expect.objectContaining({ data: expect.objectContaining({ organizationId: "org1" }) }),
     );
     expect(balanceUpdate).toHaveBeenCalledOnce();
+    expect(movementFindFirst).not.toHaveBeenCalled();
+  });
+
+  it("G1: rejects second OPENING_STOCK under the balance lock without writing", async () => {
+    queryRaw.mockResolvedValue(lockedRow(0));
+    movementFindFirst.mockResolvedValue({ id: "m-open" });
+
+    await expect(
+      applyStockChange(tx() as never, {
+        warehouseId: "w1",
+        skuId: "s1",
+        movementType: "OPENING_STOCK",
+        quantityDelta: 10,
+        createdById: "u1",
+      }),
+    ).rejects.toMatchObject({ code: "OPENING_ALREADY_SET" } satisfies Partial<InventoryError>);
+
+    expect(movementFindFirst).toHaveBeenCalledOnce();
+    expect(movementCreate).not.toHaveBeenCalled();
+    expect(balanceUpdate).not.toHaveBeenCalled();
+  });
+
+  it("G1: allows first OPENING_STOCK after lock when none exists", async () => {
+    queryRaw.mockResolvedValue(lockedRow(0));
+
+    const result = await applyStockChange(tx() as never, {
+      warehouseId: "w1",
+      skuId: "s1",
+      movementType: "OPENING_STOCK",
+      quantityDelta: 25,
+      createdById: "u1",
+    });
+
+    expect(result.quantityAfter).toBe(25);
+    expect(movementFindFirst).toHaveBeenCalledOnce();
+    expect(movementCreate).toHaveBeenCalledOnce();
   });
 
   it("rejects insufficient stock", async () => {

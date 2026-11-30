@@ -75,11 +75,17 @@ export async function POST(request: NextRequest) {
     const defaultModeRaw = String(form.get("defaultMode") ?? "opening");
     const defaultMode =
       defaultModeRaw === "receipt" ? "receipt" : "opening";
+    const defaultWarehouseIdRaw = String(
+      form.get("defaultWarehouseId") ?? "",
+    ).trim();
 
     const result = await previewInventoryImport(gate.user, {
       csvText: ingested.source.csvText,
       storeId,
       defaultMode,
+      ...(defaultWarehouseIdRaw
+        ? { defaultWarehouseId: defaultWarehouseIdRaw }
+        : {}),
       ...(mappingResult.mapping ? { mapping: mappingResult.mapping } : {}),
     });
     if (!result.ok) {

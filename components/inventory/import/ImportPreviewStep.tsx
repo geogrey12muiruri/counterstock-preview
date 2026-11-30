@@ -45,6 +45,9 @@ export function ImportPreviewStep({
         {preview.duplicateKeys.length > 0
           ? " · duplicates must be removed"
           : ""}
+        {preview.warehouseContext?.defaultWarehouseText
+          ? ` · default destination ${preview.warehouseContext.defaultWarehouseText}`
+          : ""}
       </p>
       {preview.warnings[0] ? (
         <p className="text-xs text-warning">
@@ -85,7 +88,8 @@ export function ImportPreviewStep({
       )}
       <p className="text-xs text-muted-foreground">
         Click <span className="font-medium text-foreground">Import</span> to
-        post these rows as stock movements. Nothing is saved until then.
+        create a durable batch and post rows. Retries of the same import keep
+        the same submission so already-posted rows are not duplicated.
       </p>
     </div>
   );

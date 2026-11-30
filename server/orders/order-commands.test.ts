@@ -77,10 +77,15 @@ vi.mock("@/server/inventory/apply-stock-change", () => ({
   applyStockChange: applyStockChangeMock,
 }));
 
-vi.mock("@/server/catalogue/commitment-eligibility", () => ({
-  assertCommitmentAllowed: assertCommitmentMock,
-  loadSkuProductState: loadProductStateMock,
-}));
+vi.mock("@/server/catalogue/commitment-eligibility", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/server/catalogue/commitment-eligibility")>();
+  return {
+    ...actual,
+    assertCommitmentAllowed: assertCommitmentMock,
+    loadSkuProductState: loadProductStateMock,
+  };
+});
 
 import {
   cancelOrder,
@@ -145,7 +150,7 @@ describe("order commands", () => {
     updateBalance.mockResolvedValue({});
     assertCommitmentMock.mockResolvedValue(new Map([["s1", "stocked"]]));
     loadProductStateMock.mockResolvedValue(
-      new Map([["s1", { type: "stocked", status: "active", quantityMode: "discrete", unitLabel: "pcs" }]]),
+      new Map([["s1", { type: "stocked", status: "active", quantityMode: "discrete", unitLabel: "pcs" , name: "Item", code: "SKU-1"}]]),
     );
 
     transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => {
@@ -470,7 +475,7 @@ describe("order commands", () => {
   it("fulfil does not re-apply the commitment gate: discontinued product fulfils (D-1)", async () => {
     findUniqueOrder.mockResolvedValue(orderWith("CONFIRMED", [{ skuId: "s1", quantity: 10 }]));
     loadProductStateMock.mockResolvedValue(
-      new Map([["s1", { type: "stocked", status: "discontinued", quantityMode: "discrete", unitLabel: "pcs" }]]),
+      new Map([["s1", { type: "stocked", status: "discontinued", quantityMode: "discrete", unitLabel: "pcs" , name: "Item", code: "SKU-1"}]]),
     );
     queryRaw.mockResolvedValue(balanceRow(90, 10));
 
@@ -490,7 +495,7 @@ describe("order commands", () => {
   it("fulfil posts no movement for non-stocked lines", async () => {
     findUniqueOrder.mockResolvedValue(orderWith("CONFIRMED", [{ skuId: "svc", quantity: 1 }]));
     loadProductStateMock.mockResolvedValue(
-      new Map([["svc", { type: "non_stocked", status: "active", quantityMode: "discrete", unitLabel: "pcs" }]]),
+      new Map([["svc", { type: "non_stocked", status: "active", quantityMode: "discrete", unitLabel: "pcs" , name: "Item", code: "SKU-1"}]]),
     );
 
     const result = await fulfillOrder(actor, "o1");
@@ -508,8 +513,8 @@ describe("order commands", () => {
     );
     loadProductStateMock.mockResolvedValue(
       new Map([
-        ["s1", { type: "stocked", status: "archived", quantityMode: "discrete", unitLabel: "pcs" }],
-        ["svc", { type: "non_stocked", status: "active", quantityMode: "discrete", unitLabel: "pcs" }],
+        ["s1", { type: "stocked", status: "archived", quantityMode: "discrete", unitLabel: "pcs" , name: "Item", code: "SKU-1"}],
+        ["svc", { type: "non_stocked", status: "active", quantityMode: "discrete", unitLabel: "pcs" , name: "Item", code: "SKU-1"}],
       ]),
     );
     queryRaw.mockResolvedValue(balanceRow(10, 4));

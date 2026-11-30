@@ -18,12 +18,12 @@ export const INVENTORY_IMPORT_FIELD_META: Record<
   warehouse: {
     label: "Warehouse",
     required: true,
-    help: "Column with warehouse name or code (e.g. Main warehouse).",
+    help: "Column with warehouse name or code. Optional when this store has only one stock area (or you picked a destination below).",
   },
   sku: {
     label: "SKU",
     required: true,
-    help: "Column with the product SKU code from the catalogue.",
+    help: "Column with the product SKU code from your catalogue (products must already exist).",
   },
   quantity: {
     label: "Quantity",
@@ -38,7 +38,7 @@ export const INVENTORY_IMPORT_FIELD_META: Record<
   mode: {
     label: "Mode",
     required: false,
-    help: "Optional: opening or receipt. If blank, uses Row mode above.",
+    help: "Optional: opening or receipt. Blank cells use Default mode above.",
   },
 };
 
@@ -96,6 +96,18 @@ export const inventoryColumnMappingSchema = z
   })
   .strict();
 
+export type InventoryImportDefaultMode = "opening" | "receipt";
+
+export type NormalizeInventoryOptions = {
+  /** Applied when Mode column is absent or the cell is blank. */
+  defaultMode?: InventoryImportDefaultMode;
+  /**
+   * Warehouse name/code used when the warehouse column is unmapped or the cell
+   * is blank. Explicit non-empty row values always win.
+   */
+  defaultWarehouseText?: string | null;
+};
+
 export function suggestInventoryColumnMapping(
   headers: string[],
 ): InventoryColumnMapping {
@@ -139,12 +151,19 @@ export function suggestInventoryColumnMapping(
   return mapping;
 }
 
+/**
+ * Required mapped columns. Warehouse may be omitted when a verified store
+ * default destination is available (single active warehouse or explicit pick).
+ */
 export function requiredInventoryFieldsMissing(
   mapping: InventoryColumnMapping,
+  options?: { warehouseRequired?: boolean },
 ): InventoryImportField[] {
-  return (["warehouse", "sku", "quantity"] as const).filter(
-    (f) => !mapping[f],
-  );
+  const warehouseRequired = options?.warehouseRequired ?? true;
+  const required: readonly InventoryImportField[] = warehouseRequired
+    ? ["warehouse", "sku", "quantity"]
+    : ["sku", "quantity"];
+  return required.filter((f) => !mapping[f]);
 }
 
 export type NormalizedInventoryRow = {
@@ -165,16 +184,50 @@ export type NormalizeInventoryResult =
     }
   | { ok: false; error: string };
 
+function resolveRowMode(
+  modeRaw: string,
+  defaultMode: InventoryImportDefaultMode,
+):
+  | { ok: true; mode: InventoryImportDefaultMode }
+  | { ok: false; error: string } {
+  if (modeRaw === "") {
+    return { ok: true, mode: defaultMode };
+  }
+  if (modeRaw === "opening" || modeRaw === "open") {
+    return { ok: true, mode: "opening" };
+  }
+  if (modeRaw === "receipt" || modeRaw === "receive") {
+    return { ok: true, mode: "receipt" };
+  }
+  return {
+    ok: false,
+    error: `invalid mode "${modeRaw}" (use opening or receipt)`,
+  };
+}
+
 /**
  * Map source CSV rows → canonical inventory rows.
  * Rejects duplicate warehouse+sku keys in-file (Phase 3B policy).
+ *
+ * Effective mode: Mode column absent or blank → `defaultMode`;
+ * explicit valid cell → that mode; invalid → row warning (skipped).
+ *
+ * Warehouse: explicit cell wins; blank/unmapped → `defaultWarehouseText` when set.
  */
 export function normalizeInventoryCsvRows(
   sourceRows: Record<string, string>[],
   mapping: InventoryColumnMapping,
   headerOffset = 2,
+  options?: NormalizeInventoryOptions,
 ): NormalizeInventoryResult {
-  const missing = requiredInventoryFieldsMissing(mapping);
+  const defaultMode = options?.defaultMode ?? "opening";
+  const defaultWarehouseText = (options?.defaultWarehouseText ?? "").trim();
+  const warehouseMapped = Boolean(mapping.warehouse);
+  const modeMapped = Boolean(mapping.mode);
+
+  const missing = requiredInventoryFieldsMissing(mapping, {
+    warehouseRequired: !defaultWarehouseText,
+  });
   if (missing.length > 0) {
     return {
       ok: false,
@@ -190,15 +243,21 @@ export function normalizeInventoryCsvRows(
   for (let i = 0; i < sourceRows.length; i++) {
     const src = sourceRows[i]!;
     const rowNum = i + headerOffset;
-    const warehouse = (src[mapping.warehouse!] ?? "").trim();
     const sku = (src[mapping.sku!] ?? "").trim();
     const qtyRaw = (src[mapping.quantity!] ?? "").trim();
     const notesRaw = mapping.notes
       ? (src[mapping.notes] ?? "").trim()
       : "";
-    const modeRaw = mapping.mode
-      ? (src[mapping.mode] ?? "").trim().toLowerCase()
-      : "opening";
+
+    const cellWarehouse = warehouseMapped
+      ? (src[mapping.warehouse!] ?? "").trim()
+      : "";
+    // Explicit row destination wins; never override a non-empty cell.
+    const warehouse = cellWarehouse || defaultWarehouseText;
+
+    const modeRaw = modeMapped
+      ? (src[mapping.mode!] ?? "").trim().toLowerCase()
+      : "";
 
     if (!warehouse && !sku && !qtyRaw) {
       continue;
@@ -217,15 +276,9 @@ export function normalizeInventoryCsvRows(
       continue;
     }
 
-    let mode: "opening" | "receipt" = "opening";
-    if (modeRaw === "" || modeRaw === "opening" || modeRaw === "open") {
-      mode = "opening";
-    } else if (modeRaw === "receipt" || modeRaw === "receive") {
-      mode = "receipt";
-    } else {
-      warnings.push(
-        `Row ${rowNum}: invalid mode "${modeRaw}" (use opening or receipt).`,
-      );
+    const modeResult = resolveRowMode(modeRaw, defaultMode);
+    if (!modeResult.ok) {
+      warnings.push(`Row ${rowNum}: ${modeResult.error}.`);
       continue;
     }
 
@@ -244,7 +297,7 @@ export function normalizeInventoryCsvRows(
       warehouse,
       sku,
       quantity,
-      mode,
+      mode: modeResult.mode,
       ...(notesRaw ? { notes: notesRaw } : {}),
     });
   }

@@ -227,7 +227,10 @@ export function useProductTableState({
             quantityMode: draft.quantityMode,
             type: draft.type,
             categoryId: draft.categoryId || null,
-            trackingPolicy: draft.trackingPolicy,
+            // G5: never send lot/serial (preserves legacy when omitted; allows clear→none).
+            ...(draft.trackingPolicy === "none"
+              ? { trackingPolicy: "none" as const }
+              : {}),
             isSellable: draft.isSellable,
             isPurchasable: draft.isPurchasable,
           }),

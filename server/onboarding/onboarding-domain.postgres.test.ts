@@ -398,6 +398,7 @@ describe("onboarding eligibility (Postgres)", () => {
     expect(await resolveOnboardingState(asUser(userId))).toEqual({
       kind: "complete",
       organizationId,
+      storeId,
       isFreshOrganization: false,
     });
   });

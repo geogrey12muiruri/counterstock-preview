@@ -218,10 +218,26 @@ function ProductFormFields({
           className={FIELD_INPUT}
           disabled={pending || draft.type === "non_stocked"}
         >
-          <option value="none">none</option>
-          <option value="lot">lot</option>
-          <option value="serial">serial</option>
+          <option value="none">None</option>
+          {/* G5 Option B: visible but not selectable until enforcement ships. */}
+          <option value="lot" disabled>
+            Lot (not available yet)
+          </option>
+          <option value="serial" disabled>
+            Serial (not available yet)
+          </option>
         </select>
+        {draft.trackingPolicy === "lot" || draft.trackingPolicy === "serial" ? (
+          <p className="text-xs text-muted-foreground">
+            This product is marked {draft.trackingPolicy}, but lot/serial
+            inventory is not enforced yet. Choose None to clear the setting, or
+            leave it unchanged.
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Lot and serial tracking are not available yet.
+          </p>
+        )}
       </div>
       <label className="flex items-center gap-2 text-sm text-muted-foreground">
         <input

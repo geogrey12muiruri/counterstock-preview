@@ -53,6 +53,18 @@ enum ProductType {
   non_stocked
 }
 
+/// Independent Service catalogue lifecycle (MVP: active | inactive only).
+enum ServiceStatus {
+  active
+  inactive
+}
+
+/// Discriminator on SalesOrderLine. Phase 1 DB CHECK allows PRODUCT only until Phase 4.
+enum SalesOrderLineKind {
+  PRODUCT
+  SERVICE
+}
+
 /// Sell/stock quantity behaviour (Phase 2). Sell unit remains aligned with stock unit.
 enum QuantityMode {
   discrete
@@ -148,6 +160,9 @@ model Organization {
   products     Product[]
   skus         Sku[]
   barcodes     ProductBarcode[]
+  services     Service[]
+  setupSessions SetupSession[]
+  inventoryImportBatches InventoryImportBatch[]
 }
 
 /// User ↔ Organization. Authority lives here (not on StoreMember).
@@ -218,6 +233,9 @@ model User {
   identities               UserIdentity[]
   organizationMemberships  OrganizationMember[]
   storeMemberships         StoreMember[]
+  setupSessionsCreated     SetupSession[]       @relation("SetupSessionCreatedBy")
+  setupProposalsApproved   SetupProposal[]      @relation("SetupProposalApprovedBy")
+  setupActionsActed        SetupActionLog[]     @relation("SetupActionActor")
   storesCreated            Store[]              @relation("StoreCreatedBy")
   stockMovements           StockMovement[]      @relation("StockMovementCreatedBy")
   transfersCreated         StockTransfer[]      @relation("TransferCreatedBy")
@@ -232,6 +250,7 @@ model User {
   purchaseOrdersOrdered    PurchaseOrder[]      @relation("PurchaseOrderOrderedBy")
   purchaseOrdersCancelled  PurchaseOrder[]      @relation("PurchaseOrderCancelledBy")
   purchaseReceiptsReceived PurchaseReceipt[]    @relation("PurchaseReceiptReceivedBy")
+  inventoryImportBatches   InventoryImportBatch[] @relation("InventoryImportBatchCreatedBy")
 }
 
 /// Hashed one-time tokens (email verification, password reset).
@@ -312,6 +331,9 @@ model Store {
   productConfigs ProductStoreConfiguration[]
   importMappings CatalogueImportMappingProfile[]
   skuSellPrices  StoreSkuSellPrice[]
+  serviceConfigs StoreServiceConfiguration[]
+  serviceSellPrices StoreServiceSellPrice[]
+  inventoryImportBatches InventoryImportBatch[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, code])
@@ -580,6 +602,9 @@ enum PurchaseOrderStatus {
 }
 
 /// Append-only stock ledger. quantityBefore/After are commit snapshots.
+/// G1 (SQL-owned): partial unique index StockMovement_opening_stock_warehouse_sku_key
+/// on (warehouseId, skuId) WHERE movementType = 'OPENING_STOCK' — see migration
+/// 20261107160000_g1_opening_stock_exclusivity. Not representable as Prisma @@unique.
 model StockMovement {
   id             String                 @id @default(cuid())
   /// Expand (M5): nullable until the Release 2 contract (M7).
@@ -714,22 +739,38 @@ model SalesOrder {
   @@index([createdById])
 }
 
+/// Sales line — Phase 1: PRODUCT-only at DB (skuId still required; serviceId reserved).
+/// SQL-owned Phase-1 CHECK: lineKind=PRODUCT AND skuId NOT NULL AND serviceId IS NULL.
+/// Phase 4 will widen CHECK, null skuId/warehouseId, and replace @@unique with partial uniques.
+/// Snapshots (D-SNAP): nameSnapshot/codeSnapshot required; unitLabelSnapshot optional.
 model SalesOrderLine {
-  id             String   @id @default(cuid())
+  id             String             @id @default(cuid())
   /// Expand (M5): nullable until the Release 2 contract (M7).
   organizationId String?
   orderId        String
+  lineKind       SalesOrderLineKind @default(PRODUCT)
+  /// Required while Phase-1 CHECK is in force; becomes nullable in Phase 4 for SERVICE lines.
   skuId          String
-  quantity       Decimal  @db.Decimal(18, 4)
-  unitPrice      Decimal  @db.Decimal(18, 4)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  /// Reserved for SERVICE lines; must stay null while Phase-1 CHECK applies (no SERVICE writes yet).
+  serviceId      String?
+  quantity       Decimal            @db.Decimal(18, 4)
+  unitPrice      Decimal            @db.Decimal(18, 4)
+  /// Display name at time of sale (product or service).
+  nameSnapshot   String
+  /// SKU code or service code at time of sale.
+  codeSnapshot   String
+  unitLabelSnapshot String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 
-  order SalesOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  sku   Sku        @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  order   SalesOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sku     Sku        @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  service Service?   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
 
   @@unique([orderId, skuId])
   @@index([skuId])
+  @@index([serviceId])
+  @@index([orderId, lineKind])
 }
 
 /// Store purchase order — DRAFT → ORDERED → PARTIALLY_RECEIVED → RECEIVED (or CANCELLED).
@@ -817,6 +858,72 @@ model PurchaseReceiptLine {
   @@index([purchaseOrderLineId])
 }
 
+/// Independent Service catalogue master (org-owned). No SKU, barcode, warehouse, or inventory.
+model Service {
+  id             String        @id @default(cuid())
+  organizationId String
+  code           String
+  name           String
+  description    String?
+  status         ServiceStatus @default(active)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  storeConfigs StoreServiceConfiguration[]
+  storePrices  StoreServiceSellPrice[]
+  salesLines   SalesOrderLine[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, name])
+}
+
+/// Store-level Service enablement — separate from pricing (D-CFG).
+/// Composite FKs force Service and Store into the same organization.
+model StoreServiceConfiguration {
+  id             String   @id @default(cuid())
+  organizationId String
+  storeId        String
+  serviceId      String
+  enabled        Boolean  @default(true)
+  salesEnabled   Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  store   Store   @relation(fields: [storeId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  service Service @relation(fields: [serviceId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([storeId, serviceId])
+  @@index([storeId])
+  @@index([serviceId])
+  @@index([organizationId])
+}
+
+/// Current selling price for one Store × Service (D-PRICE). Not price history.
+/// Transaction prices remain on SalesOrderLine.unitPrice.
+/// Composite FKs force Service and Store into the same organization.
+/// DB CHECK (SQL): unitPrice > 0.
+model StoreServiceSellPrice {
+  id             String   @id @default(cuid())
+  organizationId String
+  storeId        String
+  serviceId      String
+  unitPrice      Decimal  @db.Decimal(18, 4)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  store   Store   @relation(fields: [storeId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  service Service @relation(fields: [serviceId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([storeId, serviceId])
+  @@index([storeId])
+  @@index([serviceId])
+  @@index([organizationId])
+}
+
 /// Current selling price for one Store × Sku.
 /// Not price history — updatedAt is last modification of the current row only.
 /// Transaction prices remain on SalesOrderLine.unitPrice.
@@ -878,6 +985,96 @@ model CatalogueImportMappingProfile {
   @@index([storeId])
 }
 
+/// G23 durable inventory import batch (submission-key retry + fingerprint integrity).
+enum InventoryImportBatchStatus {
+  STAGED
+  PROCESSING
+  PARTIAL
+  COMPLETED
+  EXPIRED
+}
+
+enum InventoryImportRowStatus {
+  PENDING
+  INVALID
+  POSTED
+  FAILED_RETRYABLE
+  FAILED_BUSINESS
+}
+
+enum InventoryImportMode {
+  opening
+  receipt
+}
+
+/// Durable import batch. Created at first commit (D-G23-4); not during preview.
+model InventoryImportBatch {
+  id                   String                     @id @default(cuid())
+  organizationId       String
+  storeId              String
+  createdById          String
+  /// Client-generated stable key for the logical submission (unique per store).
+  submissionKey        String
+  defaultMode          InventoryImportMode
+  /// SHA-256 hex of canonical normalized payload.
+  fingerprint          String
+  status               InventoryImportBatchStatus @default(STAGED)
+  /// Canonical payload for resume. May be purged after unfinished retention expiry.
+  canonicalPayloadJson Json?
+  mappingJson          Json?
+  /// Unfinished payload retention deadline (createdAt + 30 days, D-G23-5).
+  payloadExpiresAt     DateTime
+  payloadPurgedAt      DateTime?
+  processingStartedAt  DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime                   @default(now())
+  updatedAt            DateTime                   @updatedAt
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  store        Store                @relation(fields: [storeId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  createdBy    User                 @relation("InventoryImportBatchCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  rows         InventoryImportRow[]
+
+  @@unique([storeId, submissionKey])
+  @@index([organizationId, storeId, fingerprint])
+  @@index([storeId, status, payloadExpiresAt])
+  @@index([organizationId])
+  @@index([createdById])
+}
+
+model InventoryImportRow {
+  id              String                   @id @default(cuid())
+  batchId         String
+  organizationId  String
+  storeId         String
+  /// Stable within batch: normalized warehouse::sku.
+  rowKey          String
+  sourceRowNumber Int
+  warehouseText   String
+  skuText         String
+  quantity        Decimal                  @db.Decimal(18, 4)
+  mode            InventoryImportMode
+  notes           String?
+  warehouseId     String?
+  skuId           String?
+  status          InventoryImportRowStatus @default(PENDING)
+  /// Durable stock evidence; set atomically with POSTED.
+  movementId      String?                  @unique
+  quantityAfter   Decimal?                 @db.Decimal(18, 4)
+  errorCode       String?
+  errorMessage    String?
+  postedAt        DateTime?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  batch InventoryImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, rowKey])
+  @@index([batchId, status])
+  @@index([storeId])
+  @@index([organizationId])
+}
+
 /// Fixed-window rate-limit counters (Slice 4). Bucket id embeds policy + subject + window slot.
 /// Shared via Postgres so limits apply across Vercel serverless instances.
 model RateLimitBucket {
@@ -888,4 +1085,131 @@ model RateLimitBucket {
   updatedAt DateTime @updatedAt
 
   @@index([expiresAt])
+}
+
+/// Deterministic Setup Agent — organization-scoped onboarding session.
+enum SetupSessionStatus {
+  NOT_STARTED
+  COLLECTING_REQUIREMENTS
+  VALIDATING
+  PROPOSAL_READY
+  AWAITING_APPROVAL
+  EXECUTING
+  PARTIALLY_COMPLETED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum SetupProposalStatus {
+  draft
+  awaiting_approval
+  approved
+  rejected
+  superseded
+}
+
+enum SetupWorkflowStage {
+  org_structure
+  catalogue
+  pricing
+  opening_stock
+  completed
+}
+
+enum SetupActionType {
+  create_store
+  assign_store_member
+  import_products
+  set_store_sku_price
+  record_opening_stock
+}
+
+enum SetupActionStatus {
+  pending
+  running
+  succeeded
+  failed
+  skipped
+}
+
+model SetupSession {
+  id              String             @id @default(cuid())
+  organizationId  String
+  createdByUserId String
+  status          SetupSessionStatus @default(COLLECTING_REQUIREMENTS)
+  /// Current guided stage (org → catalogue → pricing → opening stock).
+  workflowStage   SetupWorkflowStage @default(org_structure)
+  /// Structured requirements. Never secrets / tokens.
+  requirementsJson Json?
+  activeProposalId String?
+  executionLockAt  DateTime?
+  cancelledAt      DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation("SetupSessionCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  proposals    SetupProposal[]
+  actions      SetupActionLog[]
+
+  @@index([organizationId, status])
+  @@index([createdByUserId])
+}
+
+model SetupProposal {
+  id               String              @id @default(cuid())
+  sessionId        String
+  organizationId   String
+  version          Int
+  workflowStage    SetupWorkflowStage  @default(org_structure)
+  status           SetupProposalStatus @default(draft)
+  /// Immutable executable snapshot once awaiting_approval / approved.
+  snapshotJson     Json
+  approvedByUserId String?
+  approvedAt       DateTime?
+  rejectedAt       DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  session    SetupSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  approvedBy User?        @relation("SetupProposalApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  actions    SetupActionLog[]
+
+  @@unique([sessionId, version])
+  @@index([organizationId])
+  @@index([sessionId, status])
+  @@index([sessionId, workflowStage])
+}
+
+model SetupActionLog {
+  id               String            @id @default(cuid())
+  sessionId        String
+  proposalId       String
+  organizationId   String
+  /// Stable key within a proposal (e.g. create_store:0).
+  actionKey        String
+  actionType       SetupActionType
+  /// Unique per organization — safe retries.
+  idempotencyKey   String
+  inputJson        Json
+  status           SetupActionStatus @default(pending)
+  resultJson       Json?
+  errorMessage     String?
+  attemptCount     Int               @default(0)
+  actorUserId      String?
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  session SetupSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  proposal SetupProposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  actor   User?          @relation("SetupActionActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, idempotencyKey])
+  @@unique([proposalId, actionKey])
+  @@index([sessionId, status])
+  @@index([organizationId])
 }

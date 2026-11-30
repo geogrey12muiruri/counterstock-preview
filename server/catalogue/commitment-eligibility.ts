@@ -149,6 +149,10 @@ export type SkuProductState = {
   status: ProductStatus;
   quantityMode: QuantityMode;
   unitLabel: string | null;
+  /** Product display name — used for SalesOrderLine.nameSnapshot (D-SNAP). */
+  name: string;
+  /** SKU code — used for SalesOrderLine.codeSnapshot (D-SNAP). */
+  code: string;
 };
 
 /**
@@ -170,21 +174,45 @@ export async function loadSkuProductState(
     where: { id: { in: ids }, organizationId },
     select: {
       id: true,
+      code: true,
       product: {
         select: {
           type: true,
           status: true,
           quantityMode: true,
           unitLabel: true,
+          name: true,
         },
       },
     },
   });
-  const state = new Map(skus.map((s) => [s.id, s.product]));
+  const state = new Map(
+    skus.map((s) => [
+      s.id,
+      {
+        type: s.product.type,
+        status: s.product.status,
+        quantityMode: s.product.quantityMode,
+        unitLabel: s.product.unitLabel,
+        name: s.product.name,
+        code: s.code,
+      } satisfies SkuProductState,
+    ]),
+  );
   for (const id of ids) {
     if (!state.has(id)) fail("SKU_NOT_FOUND", "SKU not found.");
   }
   return state;
+}
+
+/** Snapshot fields for a PRODUCT sales line (Phase 1 — SERVICE writes not enabled). */
+export function productLineSnapshotFields(product: SkuProductState) {
+  return {
+    lineKind: "PRODUCT" as const,
+    nameSnapshot: product.name,
+    codeSnapshot: product.code,
+    unitLabelSnapshot: product.unitLabel,
+  };
 }
 
 function describe(op: CommitmentOperation): string {

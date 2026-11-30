@@ -174,7 +174,6 @@ export function ProductListTable({
               <div className="shrink-0">
                 <RowActionsMenu
                   label={`Actions for ${name}`}
-                  textTrigger
                   disabled={busyId !== null}
                   items={actionsFor(p)}
                 />
@@ -246,7 +245,6 @@ export function ProductListTable({
                   <td className={SURFACE_TD}>
                     <RowActionsMenu
                       label={`Actions for ${name}`}
-                      textTrigger
                       disabled={busyId !== null}
                       items={actionsFor(p)}
                     />

@@ -6,6 +6,11 @@ import type {
   CreateWarehouseBody,
   UpdateWarehouseBody,
 } from "@/lib/validations/warehouse";
+import {
+  assessWarehouseDeactivation,
+  type WarehouseDeactivationBlocker,
+  type WarehouseOpenWork,
+} from "@/server/inventory/warehouse-deactivation";
 
 export type WarehouseRow = {
   id: string;
@@ -16,6 +21,50 @@ export type WarehouseRow = {
   address: string | null;
   status: string;
 };
+
+export type WarehouseMutationErr = {
+  ok: false;
+  status: 403 | 404 | 400 | 409 | 500;
+  error: string;
+  code?: string;
+  blockers?: WarehouseDeactivationBlocker[];
+  details?: WarehouseOpenWork;
+};
+
+function toRow(existing: {
+  id: string;
+  storeId: string;
+  name: string;
+  code: string | null;
+  type: string;
+  address: string | null;
+  status: string;
+}): WarehouseRow {
+  return {
+    id: existing.id,
+    storeId: existing.storeId,
+    name: existing.name,
+    code: existing.code,
+    type: existing.type,
+    address: existing.address,
+    status: existing.status,
+  };
+}
+
+async function assertMayDeactivate(
+  warehouseId: string,
+): Promise<null | WarehouseMutationErr> {
+  const assessment = await assessWarehouseDeactivation(warehouseId);
+  if (!assessment.blocked || !assessment.message) return null;
+  return {
+    ok: false,
+    status: 409,
+    code: "WAREHOUSE_HAS_OPEN_COMMITMENTS",
+    error: assessment.message,
+    blockers: assessment.blockers,
+    details: assessment.work,
+  };
+}
 
 export async function listWarehousesForStore(
   actor: PolicyUser,
@@ -108,10 +157,7 @@ export async function updateWarehouse(
   actor: PolicyUser,
   warehouseId: string,
   input: UpdateWarehouseBody,
-): Promise<
-  | { ok: true; warehouse: WarehouseRow }
-  | { ok: false; status: 403 | 404 | 400 | 409 | 500; error: string }
-> {
+): Promise<{ ok: true; warehouse: WarehouseRow } | WarehouseMutationErr> {
   const existing = await prisma.warehouse.findUnique({
     where: { id: warehouseId },
   });
@@ -142,10 +188,7 @@ export async function updateWarehouse(
     }
   }
 
-  if (
-    input.status === "inactive" &&
-    existing.status === "active"
-  ) {
+  if (input.status === "inactive" && existing.status === "active") {
     const activeCount = await prisma.warehouse.count({
       where: { storeId: existing.storeId, status: "active" },
     });
@@ -153,9 +196,13 @@ export async function updateWarehouse(
       return {
         ok: false,
         status: 400,
+        code: "LAST_ACTIVE_WAREHOUSE",
         error: "A store must keep at least one active warehouse.",
       };
     }
+
+    const blocked = await assertMayDeactivate(warehouseId);
+    if (blocked) return blocked;
   }
 
   try {
@@ -187,14 +234,12 @@ export async function updateWarehouse(
 /**
  * Soft-deactivate a warehouse (Phase 3A: no normal hard delete once inventory exists).
  * Keeps at least one active warehouse per store.
+ * G24: blocks while open commitments depend on this warehouse.
  */
 export async function deleteWarehouse(
   actor: PolicyUser,
   warehouseId: string,
-): Promise<
-  | { ok: true; warehouse: WarehouseRow }
-  | { ok: false; status: 403 | 404 | 400 | 409; error: string }
-> {
+): Promise<{ ok: true; warehouse: WarehouseRow } | WarehouseMutationErr> {
   const existing = await prisma.warehouse.findUnique({
     where: { id: warehouseId },
   });
@@ -211,18 +256,7 @@ export async function deleteWarehouse(
   if (!gate.ok) return gate;
 
   if (existing.status === "inactive") {
-    return {
-      ok: true,
-      warehouse: {
-        id: existing.id,
-        storeId: existing.storeId,
-        name: existing.name,
-        code: existing.code,
-        type: existing.type,
-        address: existing.address,
-        status: existing.status,
-      },
-    };
+    return { ok: true, warehouse: toRow(existing) };
   }
 
   const activeCount = await prisma.warehouse.count({
@@ -232,9 +266,13 @@ export async function deleteWarehouse(
     return {
       ok: false,
       status: 400,
+      code: "LAST_ACTIVE_WAREHOUSE",
       error: "A store must keep at least one active warehouse.",
     };
   }
+
+  const blocked = await assertMayDeactivate(warehouseId);
+  if (blocked) return blocked;
 
   const warehouse = await prisma.warehouse.update({
     where: { id: warehouseId },

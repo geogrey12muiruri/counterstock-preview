@@ -5,18 +5,30 @@ import { cn } from "@/lib/utils";
 
 type PageIntroProps = {
   title: string;
+  /** Short purpose line under the title (page job). */
+  description?: string;
   /** One-line situation summary under the title, led by a tone dot. */
   status?: { tone: Tone; text: ReactNode };
   actions?: ReactNode;
 };
 
 /** Sized by its own width (`@container`), like the data surfaces below it. */
-export function PageIntro({ title, status, actions }: PageIntroProps) {
+export function PageIntro({
+  title,
+  description,
+  status,
+  actions,
+}: PageIntroProps) {
   return (
     <header className="@container">
       <div className="flex flex-col gap-4 @2xl:flex-row @2xl:items-end @2xl:justify-between">
         <div className="min-w-0">
           <h1 className={PAGE_TITLE}>{title}</h1>
+          {description ? (
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+              {description}
+            </p>
+          ) : null}
           {status ? (
             <p className="mt-1.5 flex items-start gap-2 text-sm text-muted-foreground">
               <span

@@ -11,6 +11,10 @@ Append-only stock ledger (`StockMovement`) updates authoritative balances
 - **No** `storeId` on Balance/Movement — derive via `Warehouse.storeId`
 - **No** quantity on Product, Sku, Warehouse, or Store
 - Opening: quantity **> 0**; at most **one** `OPENING_STOCK` per warehouse×sku
+  (**G1:** enforced under balance `FOR UPDATE` in `applyStockChange`, plus SQL partial
+  unique index `StockMovement_opening_stock_warehouse_sku_key`; duplicates abort
+  migration — see `docs/architecture/inventory-reliability/02-g1-opening-stock-exclusivity.md`
+  and `prisma/verification/g1_opening_stock_duplicates.sql`)
 - Receive / Adjust: require that opening to already exist (honest lifecycle)
 - Movement types Phase 1: `OPENING_STOCK` | `RECEIPT` | `ADJUSTMENT` | `TRANSFER_OUT` | `TRANSFER_IN` | `SALE`
 

@@ -46,7 +46,7 @@ export async function GET() {
   });
 }
 
-/** POST /api/inventory/import — commit via opening/receive commands. */
+/** POST /api/inventory/import — durable commit (G23 submission key required). */
 export async function POST(request: NextRequest) {
   const session = await getSessionUser();
   const gate = requireSession(session);
@@ -58,8 +58,15 @@ export async function POST(request: NextRequest) {
     const form = await request.formData();
     const file = form.get("file");
     const storeId = String(form.get("storeId") ?? "");
+    const submissionKey = String(form.get("submissionKey") ?? "");
     if (!storeId) {
       return NextResponse.json({ error: "storeId is required." }, { status: 400 });
+    }
+    if (!submissionKey || submissionKey.length < 8) {
+      return NextResponse.json(
+        { error: "submissionKey is required (client-generated, retained across retries)." },
+        { status: 400 },
+      );
     }
 
     let csvText: string;
@@ -93,15 +100,22 @@ export async function POST(request: NextRequest) {
       };
 
       const defaultModeRaw = String(form.get("defaultMode") ?? "opening");
+      const defaultWarehouseIdRaw = String(
+        form.get("defaultWarehouseId") ?? "",
+      ).trim();
       const result = await commitInventoryImport(gate.user, {
         csvText,
         storeId,
+        submissionKey,
         defaultMode: defaultModeRaw === "receipt" ? "receipt" : "opening",
+        ...(defaultWarehouseIdRaw
+          ? { defaultWarehouseId: defaultWarehouseIdRaw }
+          : {}),
         ...(mappingResult.mapping ? { mapping: mappingResult.mapping } : {}),
       });
       if (!result.ok) {
         return NextResponse.json(
-          { error: result.error },
+          { error: result.error, code: result.code },
           { status: result.status },
         );
       }
@@ -111,7 +125,7 @@ export async function POST(request: NextRequest) {
     const csvFromForm = form.get("csvText");
     if (typeof csvFromForm !== "string" || !csvFromForm.trim()) {
       return NextResponse.json(
-        { error: 'Provide file or csvText form field.' },
+        { error: "Provide file or csvText form field." },
         { status: 400 },
       );
     }
@@ -123,14 +137,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: mappingResult.error }, { status: 400 });
     }
     const defaultModeRaw = String(form.get("defaultMode") ?? "opening");
+    const defaultWarehouseIdRaw = String(
+      form.get("defaultWarehouseId") ?? "",
+    ).trim();
     const result = await commitInventoryImport(gate.user, {
       csvText,
       storeId,
+      submissionKey,
       defaultMode: defaultModeRaw === "receipt" ? "receipt" : "opening",
+      ...(defaultWarehouseIdRaw
+        ? { defaultWarehouseId: defaultWarehouseIdRaw }
+        : {}),
       ...(mappingResult.mapping ? { mapping: mappingResult.mapping } : {}),
     });
     if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: result.status });
+      return NextResponse.json(
+        { error: result.error, code: result.code },
+        { status: result.status },
+      );
     }
     return NextResponse.json({ report: result.report });
   }
@@ -146,7 +170,8 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json(
       {
-        error: "Provide csvText and storeId (optional mapping, defaultMode).",
+        error:
+          "Provide csvText, storeId, and submissionKey (optional mapping, defaultMode).",
         templateHint: toCsv([...INVENTORY_CSV_HEADERS], []),
       },
       { status: 400 },
@@ -155,7 +180,10 @@ export async function POST(request: NextRequest) {
 
   const result = await commitInventoryImport(gate.user, parsed.data);
   if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: result.status });
+    return NextResponse.json(
+      { error: result.error, code: result.code },
+      { status: result.status },
+    );
   }
   return NextResponse.json({ report: result.report });
 }

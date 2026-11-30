@@ -223,9 +223,12 @@ export async function importProductsFromCsv(
       const trackingRaw = (raw.tracking_policy || raw.tracking || "none")
         .trim()
         .toLowerCase();
-      if (!["none", "lot", "serial"].includes(trackingRaw)) {
+      // G5: only "none" is writable until lot/serial enforcement exists.
+      if (trackingRaw !== "none") {
         throw new Error(
-          `Invalid tracking_policy "${raw.tracking_policy}" (use none|lot|serial)`,
+          trackingRaw === "lot" || trackingRaw === "serial"
+            ? `tracking_policy "${trackingRaw}" is not available yet (use none).`
+            : `Invalid tracking_policy "${raw.tracking_policy || raw.tracking}" (use none).`,
         );
       }
 

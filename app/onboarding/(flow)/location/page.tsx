@@ -26,7 +26,8 @@ export default async function OnboardingLocationPage() {
         <h1 className={AUTH_HEADING}>Create your first location</h1>
         <p className="text-[0.8125rem] leading-5 text-[#93A7B8]">
           A location is where you track stock — your shop, warehouse, or main
-          office. We&apos;ll add a main stock area automatically.
+          office. A main stock area is created automatically; add more later
+          only if you hold stock in more than one place.
         </p>
       </div>
       <CreateStoreForm nextPath="/onboarding/product" />

@@ -15,6 +15,8 @@ export const PERMISSIONS = [
   // Domain
   "catalog.read",
   "catalog.write",
+  "services.read",
+  "services.write",
   "stock.read",
   "stock.write",
   "orders.read",
@@ -45,6 +47,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "stores.switch": "Switch active store context",
   "catalog.read": "View catalog",
   "catalog.write": "Create & edit catalog",
+  "services.read": "View services",
+  "services.write": "Create & edit services",
   "stock.read": "View stock & warehouses",
   "stock.write": "Allocate, transfer, adjust stock",
   "orders.read": "View orders",

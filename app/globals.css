@@ -1,24 +1,23 @@
 @import "tailwindcss";
 
 /*
- * BKG Stock design tokens (Feature 5 · Phase 3).
- * Light :root = future print/marketing only.
- * Workspace + auth use .dark (warm charcoal + cinnamon).
+ * CounterStock design tokens.
+ * Workspace is light (professional ERP). Auth keeps `.dark` on AuthPageShell.
  */
 
 :root {
-  --app-shell-canvas: hsl(20 8% 9%);
+  --app-shell-canvas: #f5f6f4;
   --background: #f5f6f4;
-  --surface-sidebar: #f5f6f4;
+  --surface-sidebar: #fafaf9;
   --surface-page: #f5f6f4;
   --surface: #ffffff;
   --surface-raised: #ffffff;
   --surface-raised-strong: #f0eeeb;
-  --surface-muted: #d6ccc2;
-  --surface-input: #d6ccc2;
-  --surface-hover: #d6ccc2;
-  --surface-selected: color-mix(in srgb, #d6ccc2 60%, transparent);
-  --surface-overlay: rgb(0 0 0 / 0.55);
+  --surface-muted: #f0eeeb;
+  --surface-input: #ffffff;
+  --surface-hover: #ebe8e4;
+  --surface-selected: color-mix(in srgb, #c46a4a 10%, #ffffff);
+  --surface-overlay: rgb(28 25 23 / 0.4);
 
   --foreground: #1c1917;
   --foreground-secondary: color-mix(in srgb, #1c1917 85%, transparent);
@@ -34,7 +33,7 @@
   --primary: #c46a4a;
   --primary-hover: color-mix(in srgb, #c46a4a 90%, black);
   --primary-active: color-mix(in srgb, #c46a4a 80%, black);
-  --primary-subtle: color-mix(in srgb, #c46a4a 16%, transparent);
+  --primary-subtle: color-mix(in srgb, #c46a4a 12%, transparent);
   --primary-foreground: #fafaf9;
 
   --success: #3f7a5a;
@@ -42,18 +41,23 @@
   --danger: #e11d48;
   --info: #5b6b7c;
 
-  --focus-ring: color-mix(in srgb, #c46a4a 50%, transparent);
+  --focus-ring: color-mix(in srgb, #c46a4a 45%, transparent);
 
   /* Compat aliases used by existing Tailwind utilities */
   --muted: var(--surface-muted);
   --card: var(--surface);
+
+  /* Till primary accent (readable on light ground) */
+  --till-primary: #003153;
+  --till-primary-hover: color-mix(in srgb, #003153 88%, white);
+  --till-primary-foreground: #fafaf9;
 }
 
-/* Forced-dark workspace + auth (AuthPageShell / AppShell add `.dark`) */
+/* Auth glass / marketing dark surfaces (AuthPageShell adds `.dark`) */
 .dark,
 .auth-page-root.dark {
-  --background: var(--app-shell-canvas);
-  --surface-sidebar: var(--app-shell-canvas);
+  --background: hsl(20 8% 9%);
+  --surface-sidebar: hsl(20 8% 9%);
   --surface-page: hsl(20 7% 10.5%);
   --surface: hsl(20 8% 11%);
   --surface-raised: hsl(20 6% 12.75%);
@@ -81,7 +85,6 @@
   --primary-subtle: color-mix(in srgb, #c46a4a 16%, transparent);
   --primary-foreground: #fafaf9;
 
-  /* Desaturated semantics for dark ops UI */
   --success: #6ee7a8;
   --warning: #fbbf24;
   --danger: #fb7185;
@@ -91,6 +94,10 @@
 
   --muted: var(--surface-muted);
   --card: var(--surface);
+
+  --till-primary: #5b8fb0;
+  --till-primary-hover: color-mix(in srgb, #5b8fb0 90%, white);
+  --till-primary-foreground: #0a1620;
 }
 
 @theme inline {
@@ -132,6 +139,9 @@
   --color-info: var(--info);
 
   --color-focus-ring: var(--focus-ring);
+  --color-till-primary: var(--till-primary);
+  --color-till-primary-hover: var(--till-primary-hover);
+  --color-till-primary-foreground: var(--till-primary-foreground);
 
   --font-sans: var(--font-bkg-sans), ui-sans-serif, system-ui, sans-serif;
 }
@@ -144,15 +154,13 @@ body {
 }
 
 /*
- * The workspace shell carries `.dark` on its own root, not on <html>. Paint the
- * document canvas to match so overscroll, dynamic-viewport gaps (100vh body vs
- * 100dvh shell) and the area behind mobile browser chrome never show the light
- * marketing ground.
+ * Workspace shell paints the document canvas to match the light ops ground
+ * (overscroll / mobile chrome gaps).
  */
 html:has([data-app-shell]),
 html:has([data-app-shell]) body {
   background: var(--app-shell-canvas);
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 /* Auth underline fields — kill browser autofill white boxes. */

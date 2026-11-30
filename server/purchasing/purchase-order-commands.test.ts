@@ -86,10 +86,15 @@ vi.mock("@/server/inventory/inventory-commands", async (importOriginal) => {
   };
 });
 
-vi.mock("@/server/catalogue/commitment-eligibility", () => ({
-  assertCommitmentAllowed: assertCommitmentMock,
-  loadSkuProductState: loadProductStateMock,
-}));
+vi.mock("@/server/catalogue/commitment-eligibility", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/server/catalogue/commitment-eligibility")>();
+  return {
+    ...actual,
+    assertCommitmentAllowed: assertCommitmentMock,
+    loadSkuProductState: loadProductStateMock,
+  };
+});
 
 import {
   cancelPurchaseOrder,
@@ -286,6 +291,8 @@ describe("purchase order commands", () => {
             status: "discontinued",
             quantityMode: "discrete",
             unitLabel: null,
+            name: "Item",
+            code: "SKU-1",
           },
         ],
         [
@@ -295,6 +302,8 @@ describe("purchase order commands", () => {
             status: "active",
             quantityMode: "discrete",
             unitLabel: null,
+            name: "Item",
+            code: "SKU-1",
           },
         ],
       ]),

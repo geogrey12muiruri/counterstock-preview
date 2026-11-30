@@ -51,6 +51,8 @@ type InventoryTableProps = {
   locationMetrics: InventoryLocationMetrics;
   productMetrics: InventoryProductMetrics;
   filters: InventoryTableFilters;
+  /** Open the import panel on first paint (e.g. onboarding deep link). */
+  initialImportOpen?: boolean;
 };
 
 /**
@@ -70,13 +72,14 @@ export function InventoryTable({
   locationMetrics,
   productMetrics,
   filters,
+  initialImportOpen = false,
 }: InventoryTableProps) {
   const router = useRouter();
   const [opMode, setOpMode] = useState<InventoryStockOpMode | "idle">("idle");
   const [opTarget, setOpTarget] = useState<InventoryRow | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(initialImportOpen);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [scanDraft, setScanDraft] = useState("");
   const [scanPending, setScanPending] = useState(false);
@@ -222,24 +225,25 @@ export function InventoryTable({
       header={
         <PageHeader
           title="Inventory"
-          description={`Stock for this store · ${warehouseLabel}`}
+          description={`What is on hand at ${warehouseLabel}. Use row actions to set opening, receive, or adjust.`}
           actions={
             canWrite ? (
               <button
                 type="button"
-                className={BTN_PRIMARY}
+                className={BTN_GHOST}
                 onClick={() => setImportOpen(true)}
               >
-                Import stock
+                Import spreadsheet
               </button>
             ) : undefined
           }
         />
       }
     >
-      <div className="space-y-5">
+      <div className="space-y-4">
         <InventoryImportPanel
           storeId={storeId}
+          warehouses={warehouses}
           open={importOpen}
           onClose={() => setImportOpen(false)}
           onComplete={(summary) => {
@@ -257,7 +261,7 @@ export function InventoryTable({
           role="tablist"
           aria-label="Inventory unit of view"
         >
-          <div className="inline-flex rounded-sm border border-border bg-background p-0.5">
+          <div className="inline-flex rounded-sm border border-border bg-surface p-0.5">
             <button
               type="button"
               role="tab"
@@ -291,17 +295,10 @@ export function InventoryTable({
           </div>
           <p className="text-xs text-muted-foreground">
             {view === "products"
-              ? "Active products — Manage stock opens warehouse actions"
-              : "Active products by warehouse — Set opening · Receive · Adjust · History"}
+              ? "Open a product to manage stock by warehouse"
+              : "Set opening · Receive · Adjust from each row"}
           </p>
         </div>
-
-        <InventoryHealthSummary
-          view={view}
-          warehouseLabel={warehouseLabel}
-          locationMetrics={locationMetrics}
-          productMetrics={productMetrics}
-        />
 
         <InventoryFilterBar
           view={view}
@@ -310,44 +307,6 @@ export function InventoryTable({
           listSummary={listSummary}
           onPushFilters={pushFilters}
         />
-
-        {canWrite ? (
-          <div className="flex flex-wrap items-end gap-2 rounded-sm border border-border px-3 py-2">
-            <label className="flex min-w-[14rem] flex-1 flex-col gap-1">
-              <span className={FIELD_LABEL}>Identify for receive</span>
-              <input
-                className={FIELD_INPUT}
-                value={scanDraft}
-                disabled={scanPending}
-                placeholder="Scan or type barcode"
-                autoComplete="off"
-                onChange={(e) => setScanDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    void identifyBarcode(scanDraft);
-                  }
-                }}
-              />
-            </label>
-            <button
-              type="button"
-              className={BTN_PRIMARY}
-              disabled={scanPending || !scanDraft.trim()}
-              onClick={() => void identifyBarcode(scanDraft)}
-            >
-              Find
-            </button>
-            <button
-              type="button"
-              className={BTN_GHOST}
-              disabled={scanPending}
-              onClick={() => setCameraOpen(true)}
-            >
-              Camera
-            </button>
-          </div>
-        ) : null}
 
         {view === "products" ? (
           <InventoryProductsView
@@ -381,6 +340,57 @@ export function InventoryTable({
           }
           noun={view === "products" ? "products" : "rows"}
         />
+
+        <details className="border-t border-border pt-3">
+          <summary className="cursor-pointer list-none text-sm font-medium text-muted-foreground transition hover:text-foreground [&::-webkit-details-marker]:hidden">
+            Stock health &amp; barcode receive
+          </summary>
+          <div className="mt-3 space-y-3">
+            <InventoryHealthSummary
+              view={view}
+              warehouseLabel={warehouseLabel}
+              locationMetrics={locationMetrics}
+              productMetrics={productMetrics}
+            />
+            {canWrite ? (
+              <div className="flex flex-wrap items-end gap-2 border border-border bg-surface px-3 py-2">
+                <label className="flex min-w-[14rem] flex-1 flex-col gap-1">
+                  <span className={FIELD_LABEL}>Identify for receive</span>
+                  <input
+                    className={FIELD_INPUT}
+                    value={scanDraft}
+                    disabled={scanPending}
+                    placeholder="Scan or type barcode"
+                    autoComplete="off"
+                    onChange={(e) => setScanDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void identifyBarcode(scanDraft);
+                      }
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className={BTN_PRIMARY}
+                  disabled={scanPending || !scanDraft.trim()}
+                  onClick={() => void identifyBarcode(scanDraft)}
+                >
+                  Find
+                </button>
+                <button
+                  type="button"
+                  className={BTN_GHOST}
+                  disabled={scanPending}
+                  onClick={() => setCameraOpen(true)}
+                >
+                  Camera
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </details>
 
         <InventoryStockOpPanel
           key={opPanelKey}

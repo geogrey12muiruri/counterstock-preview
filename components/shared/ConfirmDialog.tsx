@@ -112,8 +112,8 @@ export function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={descId}
         className={cn(
-          "dark fixed left-1/2 top-1/2 z-[60] w-[min(100%-2rem,28rem)] -translate-x-1/2 -translate-y-1/2",
-          "border border-border bg-background text-foreground shadow-xl",
+          "fixed left-1/2 top-1/2 z-[60] w-[min(100%-2rem,28rem)] -translate-x-1/2 -translate-y-1/2",
+          "border border-border bg-surface text-foreground shadow-xl",
           "rounded-sm p-4 sm:p-5",
         )}
       >

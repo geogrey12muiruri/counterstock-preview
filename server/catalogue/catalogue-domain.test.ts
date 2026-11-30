@@ -127,7 +127,7 @@ describe("createProductBodySchema", () => {
       name: "Service fee",
       storeId: "st1",
       type: "non_stocked",
-      trackingPolicy: "lot",
+      trackingPolicy: "none",
     });
     expect(nonStocked.success).toBe(true);
     if (nonStocked.success) {
@@ -139,6 +139,30 @@ describe("createProductBodySchema", () => {
       storeId: "st1",
     });
     expect(stocked.success && stocked.data.isStockable).toBe(true);
+  });
+
+  it("rejects lot/serial tracking on create (G5)", () => {
+    const lot = createProductBodySchema.safeParse({
+      name: "Widget",
+      storeId: "st1",
+      type: "stocked",
+      trackingPolicy: "lot",
+    });
+    expect(lot.success).toBe(false);
+    const serial = createProductBodySchema.safeParse({
+      name: "Widget",
+      storeId: "st1",
+      trackingPolicy: "serial",
+    });
+    expect(serial.success).toBe(false);
+    // Non-stocked + lot is also rejected (no silent coerce of unsupported values).
+    const nonStockedLot = createProductBodySchema.safeParse({
+      name: "Service fee",
+      storeId: "st1",
+      type: "non_stocked",
+      trackingPolicy: "lot",
+    });
+    expect(nonStockedLot.success).toBe(false);
   });
 
   it("rejects an isStockable value that contradicts type", () => {
@@ -167,13 +191,13 @@ describe("createProductBodySchema", () => {
       brand: null,
       unitLabel: null,
       type: "stocked",
-      trackingPolicy: "lot",
+      trackingPolicy: "none",
     });
     expect(parsed.success).toBe(true);
     if (parsed.success) {
       expect(parsed.data.brand).toBeUndefined();
       expect(parsed.data.unitLabel).toBeUndefined();
-      expect(parsed.data.trackingPolicy).toBe("lot");
+      expect(parsed.data.trackingPolicy).toBe("none");
     }
   });
 

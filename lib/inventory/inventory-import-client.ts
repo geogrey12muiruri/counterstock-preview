@@ -5,6 +5,13 @@
 
 import type { InventoryColumnMapping } from "@/lib/inventory/import-columns";
 
+export type InventoryImportWarehouseContext = {
+  warehouses: Array<{ id: string; name: string; code: string | null }>;
+  defaultWarehouseId: string | null;
+  defaultWarehouseText: string | null;
+  singleEligible: boolean;
+};
+
 export type InventoryImportPreviewResponse = {
   headers: string[];
   mapping: InventoryColumnMapping;
@@ -22,6 +29,7 @@ export type InventoryImportPreviewResponse = {
   warnings: string[];
   duplicateKeys: string[];
   normalizeError: string | null;
+  warehouseContext?: InventoryImportWarehouseContext;
   csvText?: string;
   sheetName?: string;
   sheetNames?: string[];
@@ -29,14 +37,55 @@ export type InventoryImportPreviewResponse = {
   error?: string;
 };
 
+export type InventoryImportRowClientResult =
+  | {
+      row: number;
+      ok: true;
+      status: "POSTED";
+      mode: "opening" | "receipt";
+      movementId: string;
+      rowKey: string;
+    }
+  | {
+      row: number;
+      ok: false;
+      error?: string;
+      code?: string;
+      status: string;
+      rowKey: string;
+      retryable: boolean;
+    };
+
+export type DuplicateContentWarning = {
+  previousBatchId: string;
+  previousCreatedAt: string;
+  fingerprint: string;
+};
+
 export type InventoryImportReport = {
   total: number;
   succeeded: number;
   failed: number;
-  results: Array<{ row: number; ok: boolean; error?: string }>;
+  pending: number;
+  batchId: string;
+  submissionKey: string;
+  fingerprint: string;
+  batchStatus: string;
+  expired: boolean;
+  duplicateContentWarning: DuplicateContentWarning | null;
+  results: InventoryImportRowClientResult[];
 };
 
 export type InventoryImportDefaultMode = "opening" | "receipt";
+
+/** Client-owned submission key for G23 retry identity (D-G23-4). */
+export function createInventoryImportSubmissionKey(): string {
+  const rand =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID().replace(/-/g, "")
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+  return `invsub_${Date.now().toString(36)}_${rand}`;
+}
 
 export async function previewInventoryImport(input: {
   file: File;
@@ -44,6 +93,7 @@ export async function previewInventoryImport(input: {
   defaultMode: InventoryImportDefaultMode;
   sheetName?: string;
   mapping?: InventoryColumnMapping;
+  defaultWarehouseId?: string | null;
 }): Promise<
   | { ok: true; data: InventoryImportPreviewResponse }
   | { ok: false; error: string }
@@ -54,6 +104,9 @@ export async function previewInventoryImport(input: {
   form.set("defaultMode", input.defaultMode);
   if (input.sheetName) form.set("sheetName", input.sheetName);
   if (input.mapping) form.set("mapping", JSON.stringify(input.mapping));
+  if (input.defaultWarehouseId) {
+    form.set("defaultWarehouseId", input.defaultWarehouseId);
+  }
 
   try {
     const res = await fetch("/api/inventory/import/preview", {
@@ -75,9 +128,11 @@ export async function commitInventoryImport(input: {
   storeId: string;
   mapping: InventoryColumnMapping;
   defaultMode: InventoryImportDefaultMode;
+  submissionKey: string;
+  defaultWarehouseId?: string | null;
 }): Promise<
-  | { ok: true; report?: InventoryImportReport }
-  | { ok: false; error: string }
+  | { ok: true; report: InventoryImportReport }
+  | { ok: false; error: string; code?: string; report?: InventoryImportReport }
 > {
   try {
     const res = await fetch("/api/inventory/import", {
@@ -88,18 +143,101 @@ export async function commitInventoryImport(input: {
         storeId: input.storeId,
         mapping: input.mapping,
         defaultMode: input.defaultMode,
+        submissionKey: input.submissionKey,
+        ...(input.defaultWarehouseId
+          ? { defaultWarehouseId: input.defaultWarehouseId }
+          : {}),
       }),
     });
+    const data = (await res.json()) as {
+      error?: string;
+      code?: string;
+      report?: InventoryImportReport;
+    };
+    if (!res.ok) {
+      const failure: {
+        ok: false;
+        error: string;
+        code?: string;
+        report?: InventoryImportReport;
+      } = {
+        ok: false,
+        error: data.error ?? "Import failed.",
+      };
+      if (data.code) failure.code = data.code;
+      if (data.report) failure.report = data.report;
+      return failure;
+    }
+    if (!data.report) {
+      return { ok: false, error: "Import succeeded without a durable report." };
+    }
+    return { ok: true, report: data.report };
+  } catch {
+    return { ok: false, error: "Network error during import." };
+  }
+}
+
+export async function resumeInventoryImport(input: {
+  storeId: string;
+  batchId: string;
+}): Promise<
+  | { ok: true; report: InventoryImportReport }
+  | { ok: false; error: string; code?: string }
+> {
+  try {
+    const res = await fetch(
+      `/api/inventory/import/batches/${encodeURIComponent(input.batchId)}/commit`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storeId: input.storeId }),
+      },
+    );
+    const data = (await res.json()) as {
+      error?: string;
+      code?: string;
+      report?: InventoryImportReport;
+    };
+    if (!res.ok) {
+      const failure: { ok: false; error: string; code?: string } = {
+        ok: false,
+        error: data.error ?? "Resume failed.",
+      };
+      if (data.code) failure.code = data.code;
+      return failure;
+    }
+    if (!data.report) {
+      return { ok: false, error: "Resume succeeded without a report." };
+    }
+    return { ok: true, report: data.report };
+  } catch {
+    return { ok: false, error: "Network error during resume." };
+  }
+}
+
+export async function getInventoryImportBatch(input: {
+  storeId: string;
+  batchId: string;
+}): Promise<
+  | { ok: true; report: InventoryImportReport }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(
+      `/api/inventory/import/batches/${encodeURIComponent(input.batchId)}?storeId=${encodeURIComponent(input.storeId)}`,
+    );
     const data = (await res.json()) as {
       error?: string;
       report?: InventoryImportReport;
     };
     if (!res.ok) {
-      return { ok: false, error: data.error ?? "Import failed." };
+      return { ok: false, error: data.error ?? "Could not load import batch." };
     }
-    if (data.report) return { ok: true, report: data.report };
-    return { ok: true };
+    if (!data.report) {
+      return { ok: false, error: "Batch response missing report." };
+    }
+    return { ok: true, report: data.report };
   } catch {
-    return { ok: false, error: "Network error during import." };
+    return { ok: false, error: "Network error loading import batch." };
   }
 }

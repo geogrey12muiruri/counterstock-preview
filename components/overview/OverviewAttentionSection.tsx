@@ -123,7 +123,7 @@ export function OverviewMetricStrip({ signals }: { signals: Signal[] }) {
   return (
     <div className={OVERVIEW_SURFACE}>
       <dl
-        aria-label="Today at a glance"
+        aria-label="Attention at a glance"
         className={cn("grid grid-cols-2", COLS[signals.length])}
       >
         {signals.map((signal, index) => {
@@ -216,7 +216,7 @@ export function OverviewAttentionTable({
     >
       <div className={OVERVIEW_SECTION_HEADER}>
         <h2 id="overview-attention-heading" className={OVERVIEW_SECTION_TITLE}>
-          Needs attention
+          Action list
           <span className={OVERVIEW_SECTION_COUNT}>{items.length}</span>
         </h2>
       </div>

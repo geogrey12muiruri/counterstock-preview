@@ -20,7 +20,8 @@ export default async function OnboardingProductPage() {
       <div className="space-y-1.5 text-center">
         <h1 className={AUTH_HEADING}>Add your first product</h1>
         <p className="text-[0.8125rem] leading-5 text-[#93A7B8]">
-          Just a name to start — SKU codes and pricing come next.
+          Just a name to start — next you&apos;ll record opening stock. Pricing
+          comes when you&apos;re ready to sell.
         </p>
       </div>
       <FirstProductForm storeId={storeId} />

@@ -144,11 +144,11 @@ export function OverviewInventorySection({
     >
       <div className={OVERVIEW_SECTION_HEADER}>
         <h2 id="overview-inventory-heading" className={OVERVIEW_SECTION_TITLE}>
-          Stock levels
+          Inventory situation
           <span className={OVERVIEW_SECTION_COUNT}>{rows.length}</span>
         </h2>
         <Link href="/workspace/inventory" className={OVERVIEW_LINK}>
-          All inventory
+          Open inventory
           <ArrowRightIcon className="size-3.5" />
         </Link>
       </div>

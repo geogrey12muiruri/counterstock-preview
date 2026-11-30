@@ -11,6 +11,7 @@ import {
   InventoryError,
   type InventoryErrorCode,
 } from "@/server/inventory/inventory-errors";
+import { isOpeningStockUniqueViolation } from "@/server/inventory/opening-stock-exclusivity";
 import {
   assertCommitmentAllowed,
   evaluateCommitment,
@@ -158,8 +159,9 @@ export function physicalGateFromCtx(
 /**
  * Inbound direct stock (opening, manual receive, adjust up): commitment gate
  * `stock_in` under SKU share lock, then the physical gate on fresh reads.
+ * Exported for G23 import atomic transactions that compose with applyStockChange.
  */
-async function assertStockInAllowed(
+export async function assertStockInAllowed(
   tx: Prisma.TransactionClient,
   warehouseId: string,
   skuId: string,
@@ -173,6 +175,57 @@ async function assertStockInAllowed(
     operation: "stock_in",
   });
   assertPhysicalMutationAllowed("increase", physicalGateFromCtx(ctx));
+}
+
+export type OpeningStockInTxInput = {
+  warehouseId: string;
+  skuId: string;
+  quantity: number;
+  notes?: string | null;
+  referenceType?: string | null;
+  referenceId?: string | null;
+  createdById: string;
+};
+
+/**
+ * Transaction-aware opening stock (G23 import atomic row posting).
+ * Caller must authorize before entering the txn. Reuses applyStockChange + G1.
+ */
+export async function initializeOpeningStockInTx(
+  tx: Prisma.TransactionClient,
+  input: OpeningStockInTxInput,
+): Promise<ApplyStockChangeResult> {
+  if (!isPositiveQuantity(input.quantity)) {
+    fail(
+      "INVALID_QUANTITY",
+      "Opening stock quantity must be greater than zero with at most 4 decimal places.",
+    );
+  }
+  const sku = await tx.sku.findFirst({
+    where: { id: input.skuId },
+    select: { product: { select: { quantityMode: true } } },
+  });
+  if (!sku) {
+    fail("SKU_NOT_FOUND", "SKU not found.");
+  }
+  assertQuantityForProductMode(
+    input.quantity,
+    sku.product.quantityMode,
+    "Opening stock",
+  );
+  await assertStockInAllowed(tx, input.warehouseId, input.skuId);
+  // Opening exclusivity (G1): applyStockChange locks the balance row, asserts
+  // no OPENING_STOCK, then inserts. Partial unique index is the final guard.
+  return applyStockChange(tx, {
+    warehouseId: input.warehouseId,
+    skuId: input.skuId,
+    movementType: "OPENING_STOCK",
+    quantityDelta: input.quantity,
+    notes: input.notes ?? null,
+    referenceType: input.referenceType ?? null,
+    referenceId: input.referenceId ?? null,
+    createdById: input.createdById,
+  });
 }
 
 export async function initializeOpeningStock(
@@ -189,34 +242,21 @@ export async function initializeOpeningStock(
       "Opening stock",
     );
 
-    const applied = await prisma.$transaction(async (tx) => {
-      await assertStockInAllowed(tx, input.warehouseId, input.skuId);
-      const priorOpening = await tx.stockMovement.findFirst({
-        where: {
+    const applied = await prisma.$transaction(
+      async (tx) =>
+        initializeOpeningStockInTx(tx, {
           warehouseId: input.warehouseId,
           skuId: input.skuId,
-          movementType: "OPENING_STOCK",
-        },
-        select: { id: true },
-      });
-      if (priorOpening) {
-        fail(
-          "OPENING_ALREADY_SET",
-          "Opening stock already set for this warehouse and SKU.",
-        );
-      }
-
-      return applyStockChange(tx, {
-        warehouseId: input.warehouseId,
-        skuId: input.skuId,
-        movementType: "OPENING_STOCK",
-        quantityDelta: input.quantity,
-        notes: input.notes ?? null,
-        referenceType: input.referenceType ?? null,
-        referenceId: input.referenceId ?? null,
-        createdById: actor.id,
-      });
-    });
+          quantity: input.quantity,
+          notes: input.notes ?? null,
+          referenceType: input.referenceType ?? null,
+          referenceId: input.referenceId ?? null,
+          createdById: actor.id,
+        }),
+      // Concurrent openers serialize on the balance row; allow waiters past the
+      // default 5s interactive timeout (matches other inventory PG tests).
+      { maxWait: 20_000, timeout: 20_000 },
+    );
 
     return {
       ok: true,
@@ -225,6 +265,14 @@ export async function initializeOpeningStock(
       skuId: input.skuId,
     };
   } catch (e) {
+    if (isOpeningStockUniqueViolation(e)) {
+      return {
+        ok: false,
+        status: 409,
+        code: "OPENING_ALREADY_SET",
+        error: "Opening stock already set for this warehouse and SKU.",
+      };
+    }
     return toErr(e);
   }
 }

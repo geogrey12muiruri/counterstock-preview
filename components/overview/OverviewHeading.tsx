@@ -20,12 +20,13 @@ export function OverviewHeading({
 
   return (
     <PageIntro
-      title={firstName ? `Welcome back, ${firstName}` : "Welcome back"}
+      title={firstName ? `Good day, ${firstName}` : "Overview"}
+      description="What needs attention before you sell."
       status={{
         tone: allClear ? "teal" : "amber",
         text: allClear
-          ? `Everything is in order at ${storeName}.`
-          : `${attentionCount} ${attentionCount === 1 ? "thing needs" : "things need"} your attention at ${storeName}.`,
+          ? `${storeName} looks clear — you can open the till when ready.`
+          : `${attentionCount} ${attentionCount === 1 ? "item needs" : "items need"} attention at ${storeName}.`,
       }}
       actions={
         action ? (

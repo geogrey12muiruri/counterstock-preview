@@ -1,0 +1,13 @@
+warehouse,sku,quantity,notes,mode
+Main warehouse,SKU-COFFEE-BEANS-1KG,240,FY26 go-live count — Main,opening
+Main warehouse,SKU-TEA-EARLGREY-500G,180,FY26 go-live count — Main,opening
+Main warehouse,SKU-SUGAR-WHITE-1KG,500,FY26 go-live count — Main,opening
+Main warehouse,SKU-MILK-UHT-1L,96,FY26 go-live count — Main,opening
+Main warehouse,SKU-CUPS-PAPER-12OZ-50PK,75,FY26 go-live count — Main,opening
+Main warehouse,SKU-LIDS-12OZ-50PK,60,FY26 go-live count — Main,opening
+East Depot,SKU-COFFEE-BEANS-1KG,90,FY26 go-live count — East,opening
+East Depot,SKU-TEA-EARLGREY-500G,40,FY26 go-live count — East,opening
+East Depot,SKU-SUGAR-WHITE-1KG,120,FY26 go-live count — East,opening
+East Depot,SKU-MILK-UHT-1L,48,FY26 go-live count — East,opening
+Cold Store,SKU-MILK-UHT-1L,200,FY26 go-live count — Cold Store,opening
+Cold Store,SKU-BUTTER-UNSALTED-250G,150,FY26 go-live count — Cold Store,opening

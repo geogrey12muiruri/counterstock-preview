@@ -3,21 +3,29 @@ import {
   AUTH_HEADING,
   AUTH_SUBMIT_BUTTON,
 } from "@/components/auth/auth-glass-styles";
-import { requireOnboardingReady } from "@/server/onboarding/onboarding-routes";
+import {
+  ONBOARDING_WORKSPACE_LANDING,
+  requireOnboardingReady,
+} from "@/server/onboarding/onboarding-routes";
 
 /**
- * Onboarding step 4 — Ready. Outside `(flow)` on purpose: it renders once the
- * organization is `complete`, which is exactly when the flow gate redirects.
+ * Onboarding — Ready. Outside `(flow)` on purpose: it renders once the
+ * organization is `complete` and stock has been recorded or explicitly skipped.
  *
- * First meaningful value milestone reached: verified business/account +
- * at least one location + at least one active product enabled for that
- * location. SetupChecklist remains available for incomplete/ongoing setup.
- *
- * The BrandMark is rendered once by OnboardingLayout (inside ModernAuthSheetCard);
- * this page does not render a second mark.
+ * Milestone A (workspace access) is always true here. Milestone B (inventory
+ * ready) comes from shared `assessInventoryReadiness` via `hasOpeningStock` —
+ * skip cookie is never Milestone B.
  */
 export default async function OnboardingReadyPage() {
-  await requireOnboardingReady();
+  const { stock } = await requireOnboardingReady();
+
+  const stockDone = Boolean(stock?.hasOpeningStock);
+  const stockSkipped = Boolean(stock?.stockSkipped) && !stockDone;
+
+  const heading = stockDone ? "Inventory is ready" : "Workspace is ready";
+  const blurb = stockDone
+    ? "Location, product, and opening stock are set. Open inventory to review on-hand quantities."
+    : "Your location and first product are set. Opening stock was skipped — finish it from Inventory when you are ready. The setup guide will keep reminding you.";
 
   return (
     <div className="space-y-6">
@@ -36,15 +44,46 @@ export default async function OnboardingReadyPage() {
             <polyline points="20 6 9 17 4 12" />
           </svg>
         </div>
-        <h1 className={AUTH_HEADING}>You&apos;re ready</h1>
-        <p className="text-[0.875rem] leading-6 text-[#93A7B8]">
-          Your first location and product are set up. Head to your workspace to
-          keep going — add stock, invite teammates, or start selling.
-        </p>
+        <h1 className={AUTH_HEADING}>{heading}</h1>
+        <p className="text-[0.875rem] leading-6 text-[#93A7B8]">{blurb}</p>
       </div>
-      <Link href="/workspace" className={AUTH_SUBMIT_BUTTON}>
-        Go to workspace
+
+      <ul className="space-y-2 rounded-md border border-[#2a2a2a] px-4 py-3 text-left text-[0.8125rem] text-[#F2F4F5]">
+        <li className="flex justify-between gap-3">
+          <span>Location</span>
+          <span className="text-success">Done</span>
+        </li>
+        <li className="flex justify-between gap-3">
+          <span>Product</span>
+          <span className="text-success">Done</span>
+        </li>
+        <li className="flex justify-between gap-3">
+          <span>Opening stock</span>
+          <span className={stockDone ? "text-success" : "text-[#93A7B8]"}>
+            {stockDone ? "Done" : stockSkipped ? "Skipped" : "Not yet"}
+          </span>
+        </li>
+      </ul>
+
+      <Link href={ONBOARDING_WORKSPACE_LANDING} className={AUTH_SUBMIT_BUTTON}>
+        Open inventory
       </Link>
+      <p className="text-center text-xs text-[#6B7F8F]">
+        Later:{" "}
+        <a
+          href="/workspace/products"
+          className="text-white underline-offset-2 hover:underline"
+        >
+          set a sell price
+        </a>
+        {" · "}
+        <a
+          href="/workspace/team"
+          className="text-white underline-offset-2 hover:underline"
+        >
+          invite a teammate
+        </a>
+      </p>
     </div>
   );
 }

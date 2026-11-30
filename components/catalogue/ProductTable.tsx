@@ -95,6 +95,7 @@ export function ProductTable({
       <div className="space-y-1">
         <PageIntro
           title="Products"
+          description="What you can sell or stock at this store. Enablement lives here — on-hand quantities live in Inventory."
           actions={
             <>
               <ProductImportExport
@@ -133,19 +134,11 @@ export function ProductTable({
       <section
         id="products-table"
         aria-labelledby="products-heading"
-        className="@container scroll-mt-6"
+        className="@container scroll-mt-6 space-y-0"
       >
-        <div className="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-end sm:justify-between">
-          <h2
-            id="products-heading"
-            className="text-base font-semibold tracking-tight text-foreground"
-          >
-            Catalogue
-            <span className="ml-2 text-sm font-normal tabular-nums text-muted-foreground">
-              {state.filteredTotal === state.totalCount
-                ? state.totalCount
-                : `${state.filteredTotal} of ${state.totalCount}`}
-            </span>
+        <div className="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 id="products-heading" className="sr-only">
+            Product catalogue
           </h2>
           <div
             role="group"
@@ -164,7 +157,7 @@ export function ProductTable({
                   if (showAll !== option.all) state.toggleShowAll();
                 }}
                 className={cn(
-                  "min-h-10 border-b-2 px-0.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+                  "min-h-9 border-b-2 px-0.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   showAll === option.all
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground",
@@ -174,6 +167,11 @@ export function ProductTable({
               </button>
             ))}
           </div>
+          <p className="text-xs tabular-nums text-muted-foreground">
+            {state.filteredTotal === state.totalCount
+              ? `${state.totalCount} listed`
+              : `${state.filteredTotal} of ${state.totalCount}`}
+          </p>
         </div>
 
         {state.totalCount > 0 ? (

@@ -24,9 +24,19 @@ describe("permissionsForOrganizationRole", () => {
     const ops = permissionsForOrganizationRole("OPERATOR");
     expect(ops).not.toContain("stores.manage");
     expect(ops).not.toContain("catalog.write");
+    expect(ops).not.toContain("services.write");
+    expect(ops).toContain("services.read");
     expect(ops).toContain("stock.write");
     expect(ops).toContain("orders.write");
     expect(ops).toContain("pos.checkout");
+  });
+
+  it("OWNER/ADMIN can write services; OPERATOR cannot", () => {
+    const owner = permissionsForOrganizationRole("OWNER");
+    expect(owner).toContain("services.read");
+    expect(owner).toContain("services.write");
+    expect(organizationRoleCan("OPERATOR", "services.write")).toBe(false);
+    expect(organizationRoleCan("ADMIN", "services.write")).toBe(true);
   });
 
   it("organization roles never receive platform permissions", () => {

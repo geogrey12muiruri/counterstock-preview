@@ -13,6 +13,8 @@ type ImportMappingStepProps = {
   missingRequired: string[];
   normalizeError: string | null;
   pending: boolean;
+  warehouseRequired: boolean;
+  destinationLabel: string | null;
   onColumnChange: (
     field: keyof InventoryColumnMapping,
     value: string,
@@ -25,6 +27,8 @@ export function ImportMappingStep({
   missingRequired,
   normalizeError,
   pending,
+  warehouseRequired,
+  destinationLabel,
   onColumnChange,
 }: ImportMappingStepProps) {
   if (sourceHeaders.length === 0) return null;
@@ -36,9 +40,13 @@ export function ImportMappingStep({
           Match your file columns
         </p>
         <p className="text-sm text-muted-foreground">
-          We couldn&apos;t auto-detect every required field. Your file&apos;s
-          headers are listed below — tell us which one is Warehouse, SKU, and
-          Quantity. Preview builds automatically once those three are set.
+          Map SKU and Quantity
+          {warehouseRequired ? ", and Warehouse" : ""}. Other catalogue columns
+          (name, price, category) are not used for stock import.
+          {!warehouseRequired && destinationLabel
+            ? ` Rows without a warehouse use ${destinationLabel}.`
+            : ""}{" "}
+          Preview builds once required fields are set.
         </p>
         <p className="text-xs text-muted-foreground">
           Headers found:{" "}
@@ -56,29 +64,35 @@ export function ImportMappingStep({
         ) : null}
       </div>
       <div className="grid gap-3">
-        {INVENTORY_IMPORT_FIELDS.map((field) => (
-          <label key={field} className="space-y-1 text-sm">
-            <span className={FIELD_LABEL}>
-              {INVENTORY_IMPORT_FIELD_META[field].label}
-              {INVENTORY_IMPORT_FIELD_META[field].required ? " *" : ""}
-            </span>
-            <select
-              className={FIELD_INPUT}
-              value={columns[field] ?? ""}
-              onChange={(e) => onColumnChange(field, e.target.value)}
-            >
-              <option value="">— not in this file —</option>
-              {sourceHeaders.map((h) => (
-                <option key={h} value={h}>
-                  {h}
-                </option>
-              ))}
-            </select>
-            <span className="block text-xs text-muted-foreground">
-              {INVENTORY_IMPORT_FIELD_META[field].help}
-            </span>
-          </label>
-        ))}
+        {INVENTORY_IMPORT_FIELDS.map((field) => {
+          const required =
+            field === "warehouse"
+              ? warehouseRequired
+              : INVENTORY_IMPORT_FIELD_META[field].required;
+          return (
+            <label key={field} className="space-y-1 text-sm">
+              <span className={FIELD_LABEL}>
+                {INVENTORY_IMPORT_FIELD_META[field].label}
+                {required ? " *" : ""}
+              </span>
+              <select
+                className={FIELD_INPUT}
+                value={columns[field] ?? ""}
+                onChange={(e) => onColumnChange(field, e.target.value)}
+              >
+                <option value="">— not in this file —</option>
+                {sourceHeaders.map((h) => (
+                  <option key={h} value={h}>
+                    {h}
+                  </option>
+                ))}
+              </select>
+              <span className="block text-xs text-muted-foreground">
+                {INVENTORY_IMPORT_FIELD_META[field].help}
+              </span>
+            </label>
+          );
+        })}
       </div>
       {pending ? (
         <p className="text-xs text-muted-foreground">Building preview…</p>

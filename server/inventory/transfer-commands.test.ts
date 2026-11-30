@@ -70,10 +70,15 @@ vi.mock("@/server/inventory/apply-stock-change", () => ({
   applyStockChange: applyStockChangeMock,
 }));
 
-vi.mock("@/server/catalogue/commitment-eligibility", () => ({
-  assertCommitmentAllowed: assertCommitmentMock,
-  loadSkuProductState: loadProductStateMock,
-}));
+vi.mock("@/server/catalogue/commitment-eligibility", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/server/catalogue/commitment-eligibility")>();
+  return {
+    ...actual,
+    assertCommitmentAllowed: assertCommitmentMock,
+    loadSkuProductState: loadProductStateMock,
+  };
+});
 
 import {
   cancelTransfer,
@@ -508,6 +513,8 @@ describe("transfer commands", () => {
             status: "active",
             quantityMode: "discrete",
             unitLabel: null,
+            name: "Item",
+            code: "SKU-1",
           },
         ],
       ]),
@@ -539,6 +546,8 @@ describe("transfer commands", () => {
             status: "active",
             quantityMode: "discrete",
             unitLabel: null,
+            name: "Item",
+            code: "SKU-1",
           },
         ],
       ]),
@@ -570,6 +579,8 @@ describe("transfer commands", () => {
             status: "active",
             quantityMode: "discrete",
             unitLabel: null,
+            name: "Item",
+            code: "SKU-1",
           },
         ],
       ]),
@@ -591,6 +602,8 @@ describe("transfer commands", () => {
             status: "discontinued",
             quantityMode: "discrete",
             unitLabel: null,
+            name: "Item",
+            code: "SKU-1",
           },
         ],
       ]),
@@ -613,6 +626,8 @@ describe("transfer commands", () => {
             status: "archived",
             quantityMode: "discrete",
             unitLabel: null,
+            name: "Item",
+            code: "SKU-1",
           },
         ],
       ]),

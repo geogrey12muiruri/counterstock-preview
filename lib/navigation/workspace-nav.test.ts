@@ -25,13 +25,21 @@ describe("WORKSPACE_NAV", () => {
       "/workspace/suppliers",
       "/workspace/team",
       "/workspace/account",
+      "/workspace/setup",
       "/workspace/billing",
       "/workspace/settings",
     ]);
   });
 
-  it("points the brand home at Overview", () => {
-    expect(WORKSPACE_BRAND_HOME).toBe("/workspace/overview");
+  it("points the brand home at Inventory (matches workspace landing)", () => {
+    expect(WORKSPACE_BRAND_HOME).toBe("/workspace/inventory");
+  });
+
+  it("orders Stock as Inventory → Transfers → Warehouses", () => {
+    const stock = WORKSPACE_NAV.filter((item) => item.group === "stock").map(
+      (item) => item.label,
+    );
+    expect(stock).toEqual(["Inventory", "Transfers", "Warehouses"]);
   });
 });
 
@@ -42,10 +50,11 @@ describe("workspaceNavForRole", () => {
     expect(labels).toContain("Team");
   });
 
-  it("includes Settings and Billing for store managers", () => {
+  it("includes Settings, Billing and Setup Agent for store managers", () => {
     const labels = workspaceNavForRole(true).map((item) => item.label);
     expect(labels).toContain("Settings");
     expect(labels).toContain("Billing");
+    expect(labels).toContain("Setup Agent");
   });
 });
 

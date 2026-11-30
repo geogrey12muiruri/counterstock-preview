@@ -5,6 +5,7 @@ import type { PosCheckoutBody } from "@/lib/validations/pos";
 import {
   assertCommitmentAllowed,
   loadSkuProductState,
+  productLineSnapshotFields,
 } from "@/server/catalogue/commitment-eligibility";
 import { assertQuantityForProductMode } from "@/server/catalogue/quantity-policy";
 import { prisma } from "@/server/db/client";
@@ -535,12 +536,16 @@ export async function completePosSale(
             fulfilledAt: now,
             fulfilledById: actor.id,
             lines: {
-              create: lines.map((l) => ({
-                organizationId,
-                skuId: l.skuId,
-                quantity: new Prisma.Decimal(l.quantity),
-                unitPrice: new Prisma.Decimal(l.unitPrice),
-              })),
+              create: lines.map((l) => {
+                const product = products.get(l.skuId)!;
+                return {
+                  organizationId,
+                  skuId: l.skuId,
+                  quantity: new Prisma.Decimal(l.quantity),
+                  unitPrice: new Prisma.Decimal(l.unitPrice),
+                  ...productLineSnapshotFields(product),
+                };
+              }),
             },
           },
           select: { id: true, lines: true },

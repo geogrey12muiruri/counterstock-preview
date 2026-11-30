@@ -5,8 +5,13 @@ import {
   normalizeSkuCode,
 } from "@/server/catalogue/sku-normalize";
 import { quantityModeSchema } from "@/lib/validations/quantity";
+import {
+  isWritableTrackingPolicy,
+  TRACKING_POLICY_UNSUPPORTED_MESSAGE,
+} from "@/lib/catalogue/tracking-policy";
 
 export const productTypeSchema = z.enum(["stocked", "non_stocked"]);
+/** Full enum (schema / reads). Writes must pass the G5 writable refine. */
 export const trackingPolicySchema = z.enum(["none", "lot", "serial"]);
 
 /**
@@ -116,6 +121,16 @@ export const createProductBodySchema = z
       path: ["isStockable"],
     },
   )
+  .superRefine((data, ctx) => {
+    // G5: reject lot/serial on create (do not silently coerce).
+    if (!isWritableTrackingPolicy(data.trackingPolicy)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["trackingPolicy"],
+        message: TRACKING_POLICY_UNSUPPORTED_MESSAGE,
+      });
+    }
+  })
   .transform((data) => {
     const isStockable = data.type === "stocked";
     const trackingPolicy = isStockable ? data.trackingPolicy : ("none" as const);
@@ -159,7 +174,20 @@ export const updateProductBodySchema = z
       v.isSellable !== undefined ||
       v.isPurchasable !== undefined,
     { message: "At least one field required" },
-  );
+  )
+  .superRefine((data, ctx) => {
+    // G5: reject new lot/serial writes; omitting the field leaves legacy values intact.
+    if (
+      data.trackingPolicy !== undefined &&
+      !isWritableTrackingPolicy(data.trackingPolicy)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["trackingPolicy"],
+        message: TRACKING_POLICY_UNSUPPORTED_MESSAGE,
+      });
+    }
+  });
 
 export const changeSkuCodeBodySchema = z.object({
   storeId: storeIdField,

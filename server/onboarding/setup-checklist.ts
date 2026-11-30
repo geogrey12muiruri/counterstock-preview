@@ -1,4 +1,5 @@
 import { prisma } from "@/server/db/client";
+import { assessInventoryReadiness } from "@/server/onboarding/inventory-readiness";
 
 export type SetupStepId =
   | "warehouse"
@@ -29,12 +30,13 @@ export type StoreSetupChecklist = {
  * Derive first-run setup progress for a store (no persistence — live counts).
  *
  * Per-store guide, not onboarding eligibility (which is organization-level).
+ * Stock step uses shared Milestone B `assessInventoryReadiness` (same as Ready).
  * No actor: callers must pass a store id they have already verified access to.
  */
 export async function getStoreSetupChecklist(
   storeId: string,
 ): Promise<StoreSetupChecklist> {
-  const [warehouseCount, memberCount, enabledProductCount, openingStockCount] =
+  const [warehouseCount, memberCount, enabledProductCount, readiness] =
     await Promise.all([
       prisma.warehouse.count({
         where: { storeId, status: "active" },
@@ -43,17 +45,7 @@ export async function getStoreSetupChecklist(
       prisma.productStoreConfiguration.count({
         where: { storeId, enabled: true, product: { status: "active" } },
       }),
-      prisma.stockMovement.count({
-        where: {
-          movementType: "OPENING_STOCK",
-          warehouse: { storeId },
-          sku: {
-            product: {
-              storeConfigs: { some: { storeId, enabled: true } },
-            },
-          },
-        },
-      }),
+      assessInventoryReadiness(storeId),
     ]);
 
   const steps: SetupStep[] = [
@@ -79,9 +71,9 @@ export async function getStoreSetupChecklist(
       id: "stock",
       title: "Tell us how many you have",
       description:
-        "Record opening stock so you can see what you have on hand.",
+        "Record opening stock or import a spreadsheet so on-hand quantities are trustworthy.",
       href: "/workspace/inventory",
-      done: openingStockCount >= 1,
+      done: readiness.ready,
       cta: "Set stock",
     },
     {

@@ -1,6 +1,6 @@
 /**
- * Dark operational shell styles — sharp edges, border-led, no card chrome.
- * Consumes Feature 5 Phase 3 design tokens from `app/globals.css`.
+ * Operational shell styles — sharp edges, border-led, no card chrome.
+ * Light workspace tokens from `app/globals.css` (`:root`).
  */
 
 /** Canonical focus — cinnamon-based `--focus-ring` (retires auth amber). */
@@ -9,7 +9,7 @@ export const FOCUS_RING =
 
 /** Pair with `data-app-shell` on the element — globals.css paints the document canvas from it. */
 export const APP_SHELL_ROOT =
-  "dark flex h-dvh max-h-dvh flex-col overflow-hidden bg-background text-foreground md:flex-row";
+  "flex h-dvh max-h-dvh flex-col overflow-hidden bg-background text-foreground md:flex-row";
 
 /** Compact operational sidebar — design-system width `md:w-56`. */
 export const APP_SIDEBAR =
@@ -144,9 +144,9 @@ export const DATA_ROW_ACTIVE = "bg-surface-selected";
 export const FORM_SIDE_PANEL_BACKDROP =
   "fixed inset-0 z-50 bg-surface-overlay backdrop-blur-[1px]";
 
-/** Portaled to document.body — must carry `.dark` (AppShell dark does not wrap portals). */
+/** Portaled to document.body — inherits light workspace tokens from `:root`. */
 export const FORM_SIDE_PANEL =
-  "dark fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-border bg-background text-foreground shadow-xl";
+  "fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-border bg-surface text-foreground shadow-xl";
 
 export const FORM_SIDE_PANEL_HEADER =
   "flex shrink-0 items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-5";

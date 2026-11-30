@@ -30,6 +30,8 @@ const OWNER_ADMIN_PERMISSIONS: readonly Permission[] = [
   "stores.switch",
   "catalog.read",
   "catalog.write",
+  "services.read",
+  "services.write",
   "stock.read",
   "stock.write",
   "orders.read",
@@ -44,10 +46,11 @@ const OWNER_ADMIN_PERMISSIONS: readonly Permission[] = [
   "invoices.pay",
 ];
 
-/** OPERATOR — store ops when StoreMember assigned; no stores.manage / catalogue write. */
+/** OPERATOR — store ops when StoreMember assigned; no stores.manage / catalogue or services write. */
 const OPERATOR_PERMISSIONS: readonly Permission[] = [
   "stores.switch",
   "catalog.read",
+  "services.read",
   "stock.read",
   "stock.write",
   "orders.read",
