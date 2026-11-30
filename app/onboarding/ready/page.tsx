@@ -70,19 +70,19 @@ export default async function OnboardingReadyPage() {
       </Link>
       <p className="text-center text-xs text-[#6B7F8F]">
         Later:{" "}
-        <a
+        <Link
           href="/workspace/products"
           className="text-white underline-offset-2 hover:underline"
         >
           set a sell price
-        </a>
+        </Link>
         {" · "}
-        <a
+        <Link
           href="/workspace/team"
           className="text-white underline-offset-2 hover:underline"
         >
           invite a teammate
-        </a>
+        </Link>
       </p>
     </div>
   );

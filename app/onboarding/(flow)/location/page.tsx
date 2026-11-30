@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CreateStoreForm } from "@/components/stores/CreateStoreForm";
 import { AUTH_HEADING } from "@/components/auth/auth-glass-styles";
 import { FOCUS_RING } from "@/lib/ui/surface-styles";
@@ -33,9 +34,15 @@ export default async function OnboardingLocationPage() {
       <CreateStoreForm nextPath="/onboarding/product" />
       <p className="text-center text-xs text-[#6B7F8F]">
         Skip for now?{" "}
-        <a href="/workspace" className={cn("text-white underline-offset-2 hover:underline", FOCUS_RING)}>
+        <Link
+          href="/workspace"
+          className={cn(
+            "text-white underline-offset-2 hover:underline",
+            FOCUS_RING,
+          )}
+        >
           Go to workspace
-        </a>
+        </Link>
       </p>
     </div>
   );

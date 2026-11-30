@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuthTextField } from "@/components/auth/AuthFields";
 import { AUTH_SUBMIT_BUTTON } from "@/components/auth/auth-glass-styles";
@@ -96,9 +97,12 @@ export function FirstProductForm({ storeId }: FirstProductFormProps) {
       </button>
       <p className="text-center text-xs text-[#6B7F8F]">
         Skip for now?{" "}
-        <a href="/workspace/inventory" className="text-white underline-offset-2 hover:underline">
+        <Link
+          href="/workspace/inventory"
+          className="text-white underline-offset-2 hover:underline"
+        >
           Go to inventory
-        </a>
+        </Link>
       </p>
     </form>
   );

@@ -112,7 +112,6 @@ export function useInventoryImportFlow({
   // Reset when panel closes so the next open starts clean (new submission key).
   useEffect(() => {
     if (!open) reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset on close only
   }, [open]);
 
   // Keep single-warehouse default in sync when warehouse list changes while open.
@@ -211,7 +210,6 @@ export function useInventoryImportFlow({
     if (autoPreviewKey.current === key) return;
     autoPreviewKey.current = key;
     void runPreview(uploadFile, sheetName || undefined, columns);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional preview trigger
   }, [columns, phase, uploadFile, sheetName, defaultWarehouseId, defaultMode]);
 
   function applyReport(next: InventoryImportReport) {
