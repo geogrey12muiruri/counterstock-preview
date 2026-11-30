@@ -10,6 +10,11 @@ import {
   type ProductRow,
 } from "@/components/catalogue/product-types";
 import {
+  emptyProductListFilters,
+  matchesProductListFilters,
+  type ProductListFilterFlags,
+} from "@/lib/catalogue/product-list-filters";
+import {
   slicePage,
   type TablePageSize,
 } from "@/lib/ui/table-pagination";
@@ -39,6 +44,9 @@ export function useProductTableState({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [listFilters, setListFilters] = useState<ProductListFilterFlags>(
+    emptyProductListFilters,
+  );
   const [pageSize, setPageSize] = useState<TablePageSize>(10);
   const [pageIndex, setPageIndex] = useState(0);
 
@@ -59,6 +67,7 @@ export function useProductTableState({
     const q = query.trim().toLowerCase();
     return initialProducts.filter((p) => {
       if (statusFilter !== "all" && p.status !== statusFilter) return false;
+      if (!matchesProductListFilters(p, listFilters)) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -66,7 +75,7 @@ export function useProductTableState({
         (p.categoryName?.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [initialProducts, query, statusFilter]);
+  }, [initialProducts, query, statusFilter, listFilters]);
 
   const { pageItems, pageCount, safePage, from, to } = slicePage(
     filteredProducts,
@@ -148,6 +157,11 @@ export function useProductTableState({
 
   function setStatusFilterAndResetPage(value: string) {
     setStatusFilter(value);
+    setPageIndex(0);
+  }
+
+  function setListFiltersAndResetPage(next: ProductListFilterFlags) {
+    setListFilters(next);
     setPageIndex(0);
   }
 
@@ -367,6 +381,7 @@ export function useProductTableState({
     busyId,
     query,
     statusFilter,
+    listFilters,
     pageSize,
     pageIndex: safePage,
     pageItems,
@@ -383,6 +398,7 @@ export function useProductTableState({
     openEdit,
     setQueryAndResetPage,
     setStatusFilterAndResetPage,
+    setListFiltersAndResetPage,
     setPageIndex,
     setPageSizeAndReset,
     onCreate,

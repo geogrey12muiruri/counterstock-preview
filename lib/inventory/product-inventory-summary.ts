@@ -6,8 +6,14 @@
  * - available <= 0 → zero (out of stock)
  * - available > 0 → ok (never "zero" due to empty warehouses)
  *
- * Do NOT invent aggregate Low — reorder points remain location-scoped.
+ * Reorder "low" stays location-scoped; product.belowReorder is true when any
+ * location is low (for list filtering only).
  */
+
+import {
+  matchesProductListFilters,
+  type ProductListFilterFlags,
+} from "@/lib/catalogue/product-list-filters";
 
 export type LocationInventoryInput = {
   productId: string;
@@ -19,6 +25,11 @@ export type LocationInventoryInput = {
   quantityAvailable: number;
   /** True when OPENING_STOCK exists for this warehouse × SKU. */
   hasOpening?: boolean;
+  categoryId?: string | null;
+  categoryName?: string | null;
+  hasSellPrice?: boolean;
+  /** Location at/below reorder point. */
+  locationBelowReorder?: boolean;
 };
 
 export type ProductInventorySummary = {
@@ -37,6 +48,11 @@ export type ProductInventorySummary = {
   hasOpeningAnywhere: boolean;
   /** Aggregate availability only — not location health. */
   stockStatus: "ok" | "zero";
+  categoryId: string | null;
+  categoryName: string | null;
+  hasSellPrice: boolean;
+  /** True if any location is at/below reorder point. */
+  belowReorder: boolean;
 };
 
 /** Operator-facing label for product stock status. */
@@ -48,6 +64,7 @@ export function productStockStatusLabel(
   return "Need restocking";
 }
 
+/** @deprecated Prefer ProductListFilterFlags — kept for transitional call sites. */
 export type ProductInventoryFilter =
   | "all"
   | "outOfStock"
@@ -126,6 +143,10 @@ export function aggregateProductInventory(
     const key = row.skuId || row.productId;
     const existing = grouped.get(key);
     const isZeroLocation = row.quantityOnHand <= 0;
+    const categoryId = row.categoryId ?? null;
+    const categoryName = row.categoryName ?? null;
+    const hasSellPrice = row.hasSellPrice === true;
+    const locationBelowReorder = row.locationBelowReorder === true;
 
     if (existing) {
       existing.totalOnHand += row.quantityOnHand;
@@ -135,6 +156,12 @@ export function aggregateProductInventory(
       if (isZeroLocation) existing.zeroStockLocations += 1;
       else existing.stockedLocations += 1;
       if (row.hasOpening) existing.hasOpeningAnywhere = true;
+      if (locationBelowReorder) existing.belowReorder = true;
+      if (hasSellPrice) existing.hasSellPrice = true;
+      if (existing.categoryId == null && categoryId != null) {
+        existing.categoryId = categoryId;
+        existing.categoryName = categoryName;
+      }
       existing.stockStatus =
         existing.totalAvailable <= 0 ? "zero" : "ok";
       continue;
@@ -154,6 +181,10 @@ export function aggregateProductInventory(
       zeroStockLocations: isZeroLocation ? 1 : 0,
       hasOpeningAnywhere: row.hasOpening === true,
       stockStatus: row.quantityAvailable <= 0 ? "zero" : "ok",
+      categoryId,
+      categoryName,
+      hasSellPrice,
+      belowReorder: locationBelowReorder,
     });
   }
 
@@ -168,17 +199,17 @@ export function aggregateProductInventory(
 
 export function filterProductInventory(
   products: ProductInventorySummary[],
-  filter: ProductInventoryFilter,
+  filters: ProductListFilterFlags,
 ): ProductInventorySummary[] {
-  switch (filter) {
-    case "outOfStock":
-      return products.filter((p) => p.totalAvailable <= 0);
-    case "hasZeroLocations":
-      return products.filter((p) => p.zeroStockLocations > 0);
-    case "all":
-    default:
-      return products;
+  if (
+    !filters.categoryId &&
+    !filters.belowReorder &&
+    !filters.noOpening &&
+    !filters.noPrice
+  ) {
+    return products;
   }
+  return products.filter((p) => matchesProductListFilters(p, filters));
 }
 
 export function productInventoryMetrics(products: ProductInventorySummary[]) {
@@ -201,4 +232,3 @@ export type InventoryLocationMetrics = {
 };
 
 export type ProductInventoryMetrics = ReturnType<typeof productInventoryMetrics>;
-

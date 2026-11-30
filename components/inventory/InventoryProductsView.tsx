@@ -1,10 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import {
   BTN_GHOST,
+  BTN_PRIMARY,
   DATA_TABLE,
   DATA_TABLE_WRAP,
   DATA_TD,
@@ -14,76 +14,85 @@ import {
   DATA_TH_NUMERIC,
 } from "@/lib/ui/app-shell-styles";
 import { formatQty } from "@/lib/ui/format";
-import type {
-  InventoryProductFilter,
-  ProductInventorySummary,
-} from "@/components/inventory/inventory-types";
+import type { ProductInventorySummary } from "@/components/inventory/inventory-types";
 import { productStockStatusLabel } from "@/lib/inventory/product-inventory-summary";
+import {
+  productStockOpLabel,
+  productStockOpMode,
+} from "@/components/inventory/resolve-product-stock-op";
 
 type InventoryProductsViewProps = {
   items: ProductInventorySummary[];
   hasActiveFilters: boolean;
-  productFilter: InventoryProductFilter;
+  canWrite: boolean;
+  canOpenStockOp: boolean;
+  onOpenStockOp: (product: ProductInventorySummary) => void;
+  onViewWarehouses: (product: ProductInventorySummary) => void;
 };
-
-function sectionCopy(filter: InventoryProductFilter): {
-  title: string;
-  description: string;
-} {
-  switch (filter) {
-    case "outOfStock":
-      return {
-        title: "Products requiring replenishment",
-        description:
-          "Active products with nothing left to sell. Use Manage stock to set opening (first time) or receive.",
-      };
-    case "hasZeroLocations":
-      return {
-        title: "Empty in some warehouses",
-        description:
-          "Stock exists somewhere, but at least one warehouse is empty. Manage stock to receive or set opening.",
-      };
-    default:
-      return {
-        title: "Product stock",
-        description:
-          "Active catalogue only. Create → activate on Products, then set opening here before selling.",
-      };
-  }
-}
 
 /**
  * Product-level inventory table.
- * Aggregate view — stock mutations happen on By warehouse rows.
+ * Primary CTA opens the stock op panel; By warehouse remains a quiet drill-down.
  */
 export function InventoryProductsView({
   items,
   hasActiveFilters,
-  productFilter,
+  canWrite,
+  canOpenStockOp,
+  onOpenStockOp,
+  onViewWarehouses,
 }: InventoryProductsViewProps) {
-  const router = useRouter();
-  const section = sectionCopy(productFilter);
-
-  function manageAtWarehouses(row: ProductInventorySummary) {
-    const params = new URLSearchParams({
-      view: "locations",
-      q: row.skuCode,
-      includeZero: "1",
-      page: "1",
-    });
-    router.push(`/workspace/inventory?${params.toString()}`);
+  function rowActions(row: ProductInventorySummary) {
+    const mode = productStockOpMode(row);
+    const label = productStockOpLabel(mode);
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {canWrite ? (
+          <button
+            type="button"
+            className={BTN_PRIMARY}
+            disabled={!canOpenStockOp}
+            title={
+              canOpenStockOp
+                ? undefined
+                : "No active warehouse available for stock changes."
+            }
+            onClick={() => onOpenStockOp(row)}
+          >
+            {label}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={
+            canWrite
+              ? "text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+              : BTN_GHOST
+          }
+          onClick={() => onViewWarehouses(row)}
+        >
+          By warehouse
+        </button>
+      </div>
+    );
   }
 
   return (
     <section className="space-y-3">
       <div className="space-y-1">
         <h2 className="text-base font-semibold tracking-tight text-foreground">
-          {section.title}
+          Product stock
         </h2>
-        <p className="text-xs text-muted-foreground">{section.description}</p>
+        <p className="text-xs text-muted-foreground">
+          Active catalogue only. Filter by category, reorder, opening stock, or
+          sell price — then set opening or receive from the row.
+        </p>
       </div>
 
-      <ul className="divide-y divide-border border-y border-border md:hidden" aria-label="Product stock summaries">
+      <ul
+        className="divide-y divide-border border-y border-border md:hidden"
+        aria-label="Product stock summaries"
+      >
         {items.length === 0 ? (
           <li className="py-3">
             {hasActiveFilters ? (
@@ -144,19 +153,15 @@ export function InventoryProductsView({
                   </dd>
                 </div>
               </dl>
-              <button
-                type="button"
-                className={`${BTN_GHOST} mt-3 min-h-11 w-full`}
-                onClick={() => manageAtWarehouses(row)}
-              >
-                Manage stock
-              </button>
+              <div className="mt-3">{rowActions(row)}</div>
             </li>
           ))
         )}
       </ul>
 
-      <div className={`${DATA_TABLE_WRAP} hidden rounded-sm border border-border md:block`}>
+      <div
+        className={`${DATA_TABLE_WRAP} hidden rounded-sm border border-border md:block`}
+      >
         <table className={`${DATA_TABLE} min-w-[44rem]`}>
           <thead>
             <tr>
@@ -166,7 +171,9 @@ export function InventoryProductsView({
               <th className={DATA_TH_NUMERIC}>On hand</th>
               <th className={DATA_TH_NUMERIC}>Reserved</th>
               <th className={DATA_TH_NUMERIC}>Warehouses with stock</th>
-              <th className={`${DATA_TH} text-right`}>Actions</th>
+              <th className={`${DATA_TH} text-right`}>
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -224,15 +231,7 @@ export function InventoryProductsView({
                       of {formatQty(row.locationCount)}
                     </span>
                   </td>
-                  <td className={`${DATA_TD} text-right`}>
-                    <button
-                      type="button"
-                      className={BTN_GHOST}
-                      onClick={() => manageAtWarehouses(row)}
-                    >
-                      Manage stock
-                    </button>
-                  </td>
+                  <td className={`${DATA_TD} text-right`}>{rowActions(row)}</td>
                 </tr>
               ))
             )}

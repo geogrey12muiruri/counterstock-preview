@@ -57,7 +57,38 @@ export type ProductListRow = {
   storeEnabled: boolean | null;
   salesEnabled: boolean | null;
   purchasingEnabled: boolean | null;
+  /** Active-store reorder point from product store config. */
+  reorderPoint: number | null;
+  /** Active-store sell price when set. */
+  unitPrice: number | null;
+  hasSellPrice: boolean;
+  hasOpeningAnywhere: boolean;
+  /** True when any warehouse location is at/below reorder point. */
+  belowReorder: boolean;
 };
+
+function readinessDefaults(): Pick<
+  ProductListRow,
+  | "reorderPoint"
+  | "unitPrice"
+  | "hasSellPrice"
+  | "hasOpeningAnywhere"
+  | "belowReorder"
+> {
+  return {
+    reorderPoint: null,
+    unitPrice: null,
+    hasSellPrice: false,
+    hasOpeningAnywhere: false,
+    belowReorder: false,
+  };
+}
+
+function dec(n: { toNumber?: () => number } | number | null | undefined): number {
+  if (n == null) return 0;
+  if (typeof n === "number") return n;
+  return Number(n);
+}
 
 function isUniqueViolation(err: unknown): boolean {
   return (
@@ -133,10 +164,69 @@ export async function listProducts(
     },
   });
 
-  const usedSkuIds = await findUsedSkuIds(
-    prisma,
-    products.flatMap((p) => (p.sku ? [p.sku.id] : [])),
+  const skuIds = products.flatMap((p) => (p.sku ? [p.sku.id] : []));
+  const usedSkuIds = await findUsedSkuIds(prisma, skuIds);
+
+  const warehouses = await prisma.warehouse.findMany({
+    where: { storeId: opts.storeId },
+    select: { id: true },
+  });
+  const warehouseIds = warehouses.map((w) => w.id);
+
+  const [prices, openings, balances] = await Promise.all([
+    skuIds.length === 0
+      ? Promise.resolve([])
+      : prisma.storeSkuSellPrice.findMany({
+          where: { storeId: opts.storeId, skuId: { in: skuIds } },
+          select: { skuId: true, unitPrice: true },
+        }),
+    skuIds.length === 0 || warehouseIds.length === 0
+      ? Promise.resolve([])
+      : prisma.stockMovement.findMany({
+          where: {
+            warehouseId: { in: warehouseIds },
+            skuId: { in: skuIds },
+            movementType: "OPENING_STOCK",
+          },
+          select: { skuId: true },
+          distinct: ["skuId"],
+        }),
+    skuIds.length === 0 || warehouseIds.length === 0
+      ? Promise.resolve([])
+      : prisma.inventoryBalance.findMany({
+          where: {
+            warehouseId: { in: warehouseIds },
+            skuId: { in: skuIds },
+          },
+          select: {
+            skuId: true,
+            quantityOnHand: true,
+          },
+        }),
+  ]);
+
+  const priceBySku = new Map(
+    prices.map((p) => [p.skuId, dec(p.unitPrice)] as const),
   );
+  const openingSkuIds = new Set(openings.map((o) => o.skuId));
+  // Per-location low: any warehouse balance at/below reorder.
+  const lowSkuIds = new Set<string>();
+  const reorderBySku = new Map<string, number | null>();
+  for (const p of products) {
+    if (!p.sku) continue;
+    const rp =
+      p.storeConfigs[0]?.reorderPoint != null
+        ? dec(p.storeConfigs[0].reorderPoint)
+        : null;
+    reorderBySku.set(p.sku.id, rp);
+  }
+  for (const bal of balances) {
+    const rp = reorderBySku.get(bal.skuId) ?? null;
+    const onHand = dec(bal.quantityOnHand);
+    if (onHand > 0 && rp != null && onHand <= rp) {
+      lowSkuIds.add(bal.skuId);
+    }
+  }
 
   return {
     ok: true,
@@ -144,6 +234,10 @@ export async function listProducts(
       .filter((p) => p.sku)
       .map((p) => {
         const cfg = p.storeConfigs[0] ?? null;
+        const skuId = p.sku!.id;
+        const unitPrice = priceBySku.get(skuId) ?? null;
+        const reorderPoint =
+          cfg?.reorderPoint != null ? dec(cfg.reorderPoint) : null;
         return {
           id: p.id,
           name: p.name,
@@ -159,12 +253,17 @@ export async function listProducts(
           isStockable: p.type === "stocked",
           isSellable: p.isSellable,
           isPurchasable: p.isPurchasable,
-          skuId: p.sku!.id,
+          skuId,
           skuCode: p.sku!.code,
-          skuLocked: usedSkuIds.has(p.sku!.id),
+          skuLocked: usedSkuIds.has(skuId),
           storeEnabled: cfg ? cfg.enabled : null,
           salesEnabled: cfg ? cfg.salesEnabled : null,
           purchasingEnabled: cfg ? cfg.purchasingEnabled : null,
+          reorderPoint,
+          unitPrice,
+          hasSellPrice: unitPrice != null,
+          hasOpeningAnywhere: openingSkuIds.has(skuId),
+          belowReorder: lowSkuIds.has(skuId),
         };
       }),
   };
@@ -288,6 +387,9 @@ export async function createProduct(
         storeEnabled: cfg?.enabled ?? null,
         salesEnabled: cfg?.salesEnabled ?? null,
         purchasingEnabled: cfg?.purchasingEnabled ?? null,
+        ...readinessDefaults(),
+        reorderPoint:
+          cfg?.reorderPoint != null ? dec(cfg.reorderPoint) : null,
       },
     };
   } catch (err) {
@@ -472,6 +574,7 @@ export async function updateProduct(
           storeEnabled: null,
           salesEnabled: null,
           purchasingEnabled: null,
+          ...readinessDefaults(),
         },
       };
     });

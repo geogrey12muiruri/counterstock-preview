@@ -180,8 +180,11 @@ export function ProductTable({
             statusFilter={state.statusFilter}
             statusCounts={state.statusCounts}
             totalCount={state.totalCount}
+            categories={categories}
+            listFilters={state.listFilters}
             onQueryChange={state.setQueryAndResetPage}
             onStatusFilterChange={state.setStatusFilterAndResetPage}
+            onListFiltersChange={state.setListFiltersAndResetPage}
           />
         ) : null}
 

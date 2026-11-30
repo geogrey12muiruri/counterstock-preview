@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/get-session";
 import { requireSession } from "@/lib/rbac";
@@ -35,5 +36,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  revalidatePath("/workspace/inventory");
   return NextResponse.json({ result }, { status: 201 });
 }

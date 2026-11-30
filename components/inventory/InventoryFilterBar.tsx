@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FIELD_INPUT, FIELD_LABEL, FOCUS_RING } from "@/lib/ui/app-shell-styles";
+import { PRODUCT_LIST_FILTER_LABELS } from "@/lib/catalogue/product-list-filters";
 import { cn } from "@/lib/utils";
 import type {
+  InventoryCategoryOption,
   InventoryTableFilters,
   InventoryView,
   InventoryWarehouseOption,
@@ -12,6 +14,7 @@ import type {
 type InventoryFilterBarProps = {
   view: InventoryView;
   warehouses: InventoryWarehouseOption[];
+  categories: InventoryCategoryOption[];
   filters: InventoryTableFilters;
   listSummary: string;
   onPushFilters: (next: Record<string, string | undefined>) => void;
@@ -24,6 +27,7 @@ type InventoryFilterBarProps = {
 export function InventoryFilterBar({
   view,
   warehouses,
+  categories,
   filters,
   listSummary,
   onPushFilters,
@@ -71,6 +75,16 @@ export function InventoryFilterBar({
     if (searchTimer.current) clearTimeout(searchTimer.current);
     setSearchDraft("");
     onPushFilters({ q: undefined, page: "1" });
+  }
+
+  function toggleFlag(
+    key: "belowReorder" | "noOpening" | "noPrice",
+    checked: boolean,
+  ) {
+    onPushFilters({
+      [key]: checked ? "1" : undefined,
+      page: "1",
+    });
   }
 
   return (
@@ -175,27 +189,57 @@ export function InventoryFilterBar({
           </label>
         </div>
       ) : (
-        <div className="space-y-1 sm:w-56">
-          <label className={FIELD_LABEL} htmlFor="inv-product-filter">
-            Product filter
-          </label>
-          <select
-            id="inv-product-filter"
-            className={cn(FIELD_INPUT, FOCUS_RING)}
-            value={filters.productFilter}
-            onChange={(e) =>
-              onPushFilters({
-                productFilter:
-                  e.target.value === "all" ? undefined : e.target.value,
-                page: "1",
-              })
-            }
-          >
-            <option value="all">All products</option>
-            <option value="outOfStock">Need restocking</option>
-            <option value="hasZeroLocations">Empty in some warehouses</option>
-          </select>
-        </div>
+        <>
+          <div className="space-y-1 sm:w-52">
+            <label className={FIELD_LABEL} htmlFor="inv-category">
+              {PRODUCT_LIST_FILTER_LABELS.category}
+            </label>
+            <select
+              id="inv-category"
+              className={cn(FIELD_INPUT, FOCUS_RING)}
+              value={filters.categoryId ?? ""}
+              onChange={(e) =>
+                onPushFilters({
+                  categoryId: e.target.value || undefined,
+                  page: "1",
+                })
+              }
+            >
+              <option value="">
+                {PRODUCT_LIST_FILTER_LABELS.categoryAll}
+              </option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 pb-0.5">
+            {(
+              [
+                ["belowReorder", PRODUCT_LIST_FILTER_LABELS.belowReorder],
+                ["noOpening", PRODUCT_LIST_FILTER_LABELS.noOpening],
+                ["noPrice", PRODUCT_LIST_FILTER_LABELS.noPrice],
+              ] as const
+            ).map(([key, label]) => (
+              <label
+                key={key}
+                htmlFor={`inv-${key}`}
+                className="flex cursor-pointer items-center gap-2 text-sm text-foreground"
+              >
+                <input
+                  id={`inv-${key}`}
+                  type="checkbox"
+                  className="h-4 w-4 accent-primary"
+                  checked={filters[key]}
+                  onChange={(e) => toggleFlag(key, e.target.checked)}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        </>
       )}
 
       <p

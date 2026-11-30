@@ -20,6 +20,11 @@ export type ProductRow = {
   storeEnabled: boolean | null;
   salesEnabled: boolean | null;
   purchasingEnabled: boolean | null;
+  reorderPoint: number | null;
+  unitPrice: number | null;
+  hasSellPrice: boolean;
+  hasOpeningAnywhere: boolean;
+  belowReorder: boolean;
 };
 
 export type CategoryOption = { id: string; name: string };

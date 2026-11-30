@@ -9,6 +9,7 @@ import {
 } from "@/components/shared/RowActionsMenu";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import {
+  BTN_PRIMARY,
   DATA_TABLE,
   DATA_TABLE_WRAP,
   DATA_TD,
@@ -47,7 +48,7 @@ function stockStatusLabel(status: InventoryRow["stockStatus"]): string {
 
 /**
  * Warehouse stock table — one row = one product at one warehouse.
- * Current stock vs reorder point mirrors replenishment-focused inventory UIs.
+ * Primary next action is a visible button; Adjust / History stay in ⋮.
  */
 export function InventoryLocationsView({
   items,
@@ -66,16 +67,30 @@ export function InventoryLocationsView({
 
   const title = lowStockOnly
     ? "Products requiring replenishment"
-    : includeZero
-      ? "Stock by warehouse"
-      : "Stock by warehouse";
+    : "Stock by warehouse";
   const description = lowStockOnly
-    ? "At or below reorder point. Use Actions → Receive or Adjust, or open History."
+    ? "At or below reorder point. Receive or Adjust from the row, or open History."
     : includeZero
-      ? "Active products only. Actions → Set opening (first time), Receive, Adjust, or History."
+      ? "Active products only. Set opening (first time) or Receive from the row."
       : "Stocked warehouses only. Show empty warehouses to Set opening for active products.";
 
-  function actionsFor(row: InventoryRow): RowActionItem[] {
+  function primaryOp(row: InventoryRow): {
+    mode: InventoryStockOpMode;
+    label: string;
+    disabled: boolean;
+  } | null {
+    if (!canWrite) return null;
+    if (!row.hasOpening) {
+      return {
+        mode: "opening",
+        label: "Set opening",
+        disabled: !activeWarehouses.some((w) => w.id === row.warehouseId),
+      };
+    }
+    return { mode: "receive", label: "Receive", disabled: false };
+  }
+
+  function menuActions(row: InventoryRow): RowActionItem[] {
     return [
       ...(row.id
         ? [
@@ -86,25 +101,8 @@ export function InventoryLocationsView({
             },
           ]
         : []),
-      ...(canWrite && !row.hasOpening
-        ? [
-            {
-              id: "opening",
-              label: "Set opening",
-              disabled: !activeWarehouses.some(
-                (w) => w.id === row.warehouseId,
-              ),
-              onSelect: () => onOpenOp("opening", row),
-            },
-          ]
-        : []),
       ...(canWrite && row.hasOpening
         ? [
-            {
-              id: "receive",
-              label: "Receive",
-              onSelect: () => onOpenOp("receive", row),
-            },
             {
               id: "adjust",
               label: "Adjust",
@@ -113,6 +111,34 @@ export function InventoryLocationsView({
           ]
         : []),
     ];
+  }
+
+  function rowControls(row: InventoryRow) {
+    const primary = primaryOp(row);
+    const menu = menuActions(row);
+    if (!primary && menu.length === 0) {
+      return <span className={DATA_TD_MUTED}>—</span>;
+    }
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {primary ? (
+          <button
+            type="button"
+            className={BTN_PRIMARY}
+            disabled={primary.disabled}
+            onClick={() => onOpenOp(primary.mode, row)}
+          >
+            {primary.label}
+          </button>
+        ) : null}
+        {menu.length > 0 ? (
+          <RowActionsMenu
+            label={`More actions for ${row.productName} at ${row.warehouseName}`}
+            items={menu}
+          />
+        ) : null}
+      </div>
+    );
   }
 
   return (
@@ -124,7 +150,10 @@ export function InventoryLocationsView({
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
 
-      <ul className="divide-y divide-border border-y border-border md:hidden" aria-label="Stock by warehouse">
+      <ul
+        className="divide-y divide-border border-y border-border md:hidden"
+        aria-label="Stock by warehouse"
+      >
         {items.length === 0 ? (
           <li className="py-3">
             {!includeZero ? (
@@ -197,20 +226,15 @@ export function InventoryLocationsView({
                   </dd>
                 </div>
               </dl>
-              {actionsFor(row).length > 0 ? (
-                <div className="mt-3 flex justify-end">
-                  <RowActionsMenu
-                    label={`Actions for ${row.productName} at ${row.warehouseName}`}
-                    items={actionsFor(row)}
-                  />
-                </div>
-              ) : null}
+              <div className="mt-3">{rowControls(row)}</div>
             </li>
           ))
         )}
       </ul>
 
-      <div className={`${DATA_TABLE_WRAP} hidden rounded-sm border border-border md:block`}>
+      <div
+        className={`${DATA_TABLE_WRAP} hidden rounded-sm border border-border md:block`}
+      >
         <table className={`${DATA_TABLE} min-w-[56rem]`}>
           <thead>
             <tr>
@@ -221,7 +245,9 @@ export function InventoryLocationsView({
               <th className={DATA_TH_NUMERIC}>Reorder point</th>
               <th className={DATA_TH_NUMERIC}>Available</th>
               <th className={DATA_TH_NUMERIC}>Reserved</th>
-              <th className={`${DATA_TH} text-right`}>Actions</th>
+              <th className={`${DATA_TH} text-right`}>
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -287,17 +313,7 @@ export function InventoryLocationsView({
                   <td className={DATA_TD_NUMERIC}>
                     {formatQty(row.quantityReserved ?? 0)}
                   </td>
-                  <td className={`${DATA_TD} text-right`}>
-                    <RowActionsMenu
-                      label={`Actions for ${row.productName} at ${row.warehouseName}`}
-                      items={actionsFor(row)}
-                      empty={
-                        !canWrite && !row.id ? (
-                          <span className={DATA_TD_MUTED}>—</span>
-                        ) : undefined
-                      }
-                    />
-                  </td>
+                  <td className={`${DATA_TD} text-right`}>{rowControls(row)}</td>
                 </tr>
               ))
             )}

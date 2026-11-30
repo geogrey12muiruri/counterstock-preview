@@ -5,8 +5,11 @@ import {
   listInventoryBalances,
   listInventoryProductSummaries,
 } from "@/server/inventory/inventory-balance-queries";
+import { listCategories } from "@/server/catalogue/category-service";
 import { requireWorkspaceContext } from "@/server/tenancy/require-workspace-store";
 import { prisma } from "@/server/db/client";
+
+export const dynamic = "force-dynamic";
 
 type PageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -31,8 +34,10 @@ export default async function WorkspaceInventoryPage({
         pageSize: 10 as const,
         includeZero: false,
         lowStock: false,
+        belowReorder: false,
+        noOpening: false,
+        noPrice: false,
         view: "products" as const,
-        productFilter: "all" as const,
       };
 
   const view = query.view ?? "products";
@@ -47,33 +52,43 @@ export default async function WorkspaceInventoryPage({
   const filterWarehouseId =
     "warehouseId" in query && query.warehouseId ? query.warehouseId : undefined;
   const filterQ = "q" in query && query.q ? query.q : undefined;
+  const categoryId =
+    "categoryId" in query && query.categoryId ? query.categoryId : undefined;
+  const productFilters = {
+    ...(categoryId ? { categoryId } : {}),
+    belowReorder: query.belowReorder ?? false,
+    noOpening: query.noOpening ?? false,
+    noPrice: query.noPrice ?? false,
+  };
 
-  const [listResult, productResult, warehouses] = await Promise.all([
-    view === "locations"
-      ? listInventoryBalances(user, store.id, {
-          ...(filterWarehouseId ? { warehouseId: filterWarehouseId } : {}),
-          ...(filterQ ? { q: filterQ } : {}),
-          includeZero,
-          lowStock: query.lowStock ?? false,
-          page: query.page,
-          pageSize: query.pageSize,
-        })
-      : Promise.resolve(null),
-    view === "products"
-      ? listInventoryProductSummaries(user, store.id, {
-          ...(filterWarehouseId ? { warehouseId: filterWarehouseId } : {}),
-          ...(filterQ ? { q: filterQ } : {}),
-          productFilter: query.productFilter ?? "all",
-          page: query.page,
-          pageSize: query.pageSize,
-        })
-      : Promise.resolve(null),
-    prisma.warehouse.findMany({
-      where: { storeId: store.id },
-      select: { id: true, name: true, status: true },
-      orderBy: [{ type: "asc" }, { name: "asc" }],
-    }),
-  ]);
+  const [listResult, productResult, warehouses, categoriesResult] =
+    await Promise.all([
+      view === "locations"
+        ? listInventoryBalances(user, store.id, {
+            ...(filterWarehouseId ? { warehouseId: filterWarehouseId } : {}),
+            ...(filterQ ? { q: filterQ } : {}),
+            includeZero,
+            lowStock: query.lowStock ?? false,
+            page: query.page,
+            pageSize: query.pageSize,
+          })
+        : Promise.resolve(null),
+      view === "products"
+        ? listInventoryProductSummaries(user, store.id, {
+            ...(filterWarehouseId ? { warehouseId: filterWarehouseId } : {}),
+            ...(filterQ ? { q: filterQ } : {}),
+            filters: productFilters,
+            page: query.page,
+            pageSize: query.pageSize,
+          })
+        : Promise.resolve(null),
+      prisma.warehouse.findMany({
+        where: { storeId: store.id },
+        select: { id: true, name: true, status: true },
+        orderBy: [{ type: "asc" }, { name: "asc" }],
+      }),
+      listCategories(user, { storeId: store.id }),
+    ]);
 
   const locationItems = listResult?.ok ? listResult.items : [];
   const locationTotal = listResult?.ok ? listResult.total : 0;
@@ -99,6 +114,11 @@ export default async function WorkspaceInventoryPage({
         reservedUnits: 0,
       };
 
+  const categories =
+    categoriesResult.ok
+      ? categoriesResult.categories.map((c) => ({ id: c.id, name: c.name }))
+      : [];
+
   return (
     <InventoryTable
       storeId={store.id}
@@ -109,6 +129,7 @@ export default async function WorkspaceInventoryPage({
       page={query.page}
       pageSize={query.pageSize}
       warehouses={warehouses}
+      categories={categories}
       canWrite={await canInStore(user, "stock.write", store.id)}
       locationMetrics={locationMetrics}
       productMetrics={productMetrics}
@@ -118,7 +139,7 @@ export default async function WorkspaceInventoryPage({
         ...(filterQ ? { q: filterQ } : {}),
         includeZero,
         lowStock: query.lowStock ?? false,
-        productFilter: query.productFilter ?? "all",
+        ...productFilters,
       }}
     />
   );

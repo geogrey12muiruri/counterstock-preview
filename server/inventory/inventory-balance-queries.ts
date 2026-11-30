@@ -12,6 +12,7 @@ import {
   scoreInventorySearchMatch,
   tokenizeInventoryQuery,
 } from "@/lib/inventory/inventory-search";
+import type { ProductListFilterFlags } from "@/lib/catalogue/product-list-filters";
 import {
   aggregateProductInventory,
   filterProductInventory,
@@ -30,6 +31,8 @@ export type InventoryBalanceListItem = {
   skuCode: string;
   productId: string;
   productName: string;
+  categoryId: string | null;
+  categoryName: string | null;
   unitLabel: string | null;
   quantityMode: "discrete" | "measured";
   trackingPolicy: string;
@@ -183,6 +186,8 @@ async function buildInventoryLocationItems(
           id: true,
           name: true,
           description: true,
+          categoryId: true,
+          category: { select: { name: true } },
           unitLabel: true,
           quantityMode: true,
           trackingPolicy: true,
@@ -198,6 +203,8 @@ async function buildInventoryLocationItems(
       productId: string;
       productName: string;
       description: string | null;
+      categoryId: string | null;
+      categoryName: string | null;
       skuCode: string;
       unitLabel: string | null;
       quantityMode: "discrete" | "measured";
@@ -212,6 +219,8 @@ async function buildInventoryLocationItems(
       productId: cfg.product.id,
       productName: cfg.product.name,
       description: cfg.product.description,
+      categoryId: cfg.product.categoryId,
+      categoryName: cfg.product.category?.name ?? null,
       skuCode: sku.code,
       unitLabel: cfg.product.unitLabel,
       quantityMode: cfg.product.quantityMode,
@@ -282,6 +291,8 @@ async function buildInventoryLocationItems(
         skuCode: meta.skuCode,
         productId: meta.productId,
         productName: meta.productName,
+        categoryId: meta.categoryId,
+        categoryName: meta.categoryName,
         unitLabel: meta.unitLabel,
         quantityMode: meta.quantityMode,
         trackingPolicy: meta.trackingPolicy,
@@ -404,8 +415,7 @@ export async function listInventoryProductSummaries(
   opts: {
     warehouseId?: string;
     q?: string;
-    /** Product-level filter — not location health. */
-    productFilter?: "all" | "outOfStock" | "hasZeroLocations";
+    filters?: ProductListFilterFlags;
     page: number;
     pageSize: number;
   },
@@ -434,6 +444,16 @@ export async function listInventoryProductSummaries(
       lowStock: false,
     });
 
+    const skuIds = [...new Set(locations.map((r) => r.skuId))];
+    const priced =
+      skuIds.length === 0
+        ? []
+        : await prisma.storeSkuSellPrice.findMany({
+            where: { storeId, skuId: { in: skuIds } },
+            select: { skuId: true },
+          });
+    const pricedSkuIds = new Set(priced.map((p) => p.skuId));
+
     const aggregated = aggregateProductInventory(
       locations.map((row) => ({
         productId: row.productId,
@@ -444,11 +464,19 @@ export async function listInventoryProductSummaries(
         quantityReserved: row.quantityReserved,
         quantityAvailable: row.quantityAvailable,
         hasOpening: row.hasOpening,
+        categoryId: row.categoryId,
+        categoryName: row.categoryName,
+        hasSellPrice: pricedSkuIds.has(row.skuId),
+        locationBelowReorder: row.stockStatus === "low",
       })),
     );
     const filtered = filterProductInventory(
       aggregated,
-      opts.productFilter ?? "all",
+      opts.filters ?? {
+        belowReorder: false,
+        noOpening: false,
+        noPrice: false,
+      },
     );
     const metrics = productInventoryMetrics(filtered);
     const total = filtered.length;
@@ -490,6 +518,8 @@ export async function getInventoryBalanceById(
                 id: true,
                 name: true,
                 status: true,
+                categoryId: true,
+                category: { select: { name: true } },
                 unitLabel: true,
                 quantityMode: true,
                 trackingPolicy: true,
@@ -550,6 +580,8 @@ export async function getInventoryBalanceById(
         skuCode: bal.sku.code,
         productId: bal.sku.product.id,
         productName: bal.sku.product.name,
+        categoryId: bal.sku.product.categoryId,
+        categoryName: bal.sku.product.category?.name ?? null,
         productStatus: bal.sku.product.status,
         unitLabel: bal.sku.product.unitLabel,
         quantityMode: bal.sku.product.quantityMode,

@@ -106,29 +106,23 @@ export const adjustStockBodySchema = z
     }
   });
 
+const queryFlag = z
+  .enum(["0", "1", "true", "false"])
+  .optional()
+  .transform((v) => v === "1" || v === "true");
+
 export const inventoryListQuerySchema = z.object({
   warehouseId: z.string().min(1).optional(),
   q: z.string().trim().max(200).optional(),
-  includeZero: z
-    .enum(["0", "1", "true", "false"])
-    .optional()
-    .transform((v) => v === "1" || v === "true"),
-  lowStock: z
-    .enum(["0", "1", "true", "false"])
-    .optional()
-    .transform((v) => v === "1" || v === "true"),
+  includeZero: queryFlag,
+  lowStock: queryFlag,
   /** Products vs Locations — defaults to products. */
   view: z.enum(["products", "locations"]).optional().default("products"),
-  /**
-   * Product-view filters only (not location health).
-   * - all: every aggregated SKU
-   * - outOfStock: aggregate available = 0
-   * - hasZeroLocations: at least one warehouse has zero on-hand
-   */
-  productFilter: z
-    .enum(["all", "outOfStock", "hasZeroLocations"])
-    .optional()
-    .default("all"),
+  /** Product-view filters (AND). Category + readiness flags. */
+  categoryId: z.string().min(1).optional(),
+  belowReorder: queryFlag,
+  noOpening: queryFlag,
+  noPrice: queryFlag,
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(10),
 });

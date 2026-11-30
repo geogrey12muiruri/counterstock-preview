@@ -180,7 +180,13 @@ describe("productStockStatusLabel", () => {
 
 describe("filterProductInventory", () => {
   const products = aggregateProductInventory([
-    ...actrapidLocations(),
+    ...actrapidLocations().map((row, i) => ({
+      ...row,
+      categoryId: "cat-a",
+      hasSellPrice: true,
+      hasOpening: i === 4,
+      locationBelowReorder: i === 4,
+    })),
     {
       productId: "empty",
       productName: "EMPTY SKU",
@@ -189,25 +195,62 @@ describe("filterProductInventory", () => {
       quantityOnHand: 0,
       quantityReserved: 0,
       quantityAvailable: 0,
+      categoryId: "cat-b",
+      hasSellPrice: false,
+      hasOpening: false,
+      locationBelowReorder: false,
     },
   ]);
 
-  it("all returns every product", () => {
-    expect(filterProductInventory(products, "all")).toHaveLength(2);
+  it("empty flags returns every product", () => {
+    expect(
+      filterProductInventory(products, {
+        belowReorder: false,
+        noOpening: false,
+        noPrice: false,
+      }),
+    ).toHaveLength(2);
   });
 
-  it("outOfStock returns only aggregate-zero products", () => {
-    const filtered = filterProductInventory(products, "outOfStock");
+  it("noOpening returns products without opening stock", () => {
+    const filtered = filterProductInventory(products, {
+      belowReorder: false,
+      noOpening: true,
+      noPrice: false,
+    });
     expect(filtered).toHaveLength(1);
     expect(filtered[0]!.skuCode).toBe("EMPTY");
   });
 
-  it("hasZeroLocations includes stocked products with empty warehouses", () => {
-    const filtered = filterProductInventory(products, "hasZeroLocations");
-    expect(filtered.map((p) => p.skuCode).sort()).toEqual([
-      "EMPTY",
+  it("noPrice returns products without sell price", () => {
+    const filtered = filterProductInventory(products, {
+      belowReorder: false,
+      noOpening: false,
+      noPrice: true,
+    });
+    expect(filtered.map((p) => p.skuCode)).toEqual(["EMPTY"]);
+  });
+
+  it("belowReorder returns products with a low location", () => {
+    const filtered = filterProductInventory(products, {
+      belowReorder: true,
+      noOpening: false,
+      noPrice: false,
+    });
+    expect(filtered.map((p) => p.skuCode)).toEqual([
       "PRD-ACTRAPID-100IU-10ML-HUMAN",
     ]);
+  });
+
+  it("category ANDs with readiness flags", () => {
+    const filtered = filterProductInventory(products, {
+      categoryId: "cat-b",
+      belowReorder: false,
+      noOpening: true,
+      noPrice: true,
+    });
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]!.skuCode).toBe("EMPTY");
   });
 });
 

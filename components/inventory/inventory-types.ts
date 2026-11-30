@@ -1,3 +1,4 @@
+import type { ProductListFilterFlags } from "@/lib/catalogue/product-list-filters";
 import type {
   InventoryLocationMetrics,
   ProductInventorySummary,
@@ -28,10 +29,10 @@ export type InventoryWarehouseOption = {
   status: string;
 };
 
-export type InventoryProductFilter =
-  | "all"
-  | "outOfStock"
-  | "hasZeroLocations";
+export type InventoryCategoryOption = {
+  id: string;
+  name: string;
+};
 
 export type InventoryView = "products" | "locations";
 
@@ -40,8 +41,7 @@ export type InventoryTableFilters = {
   q?: string;
   includeZero: boolean;
   lowStock: boolean;
-  productFilter: InventoryProductFilter;
-};
+} & ProductListFilterFlags;
 
 export type InventoryProductMetrics = {
   productCount: number;

@@ -58,7 +58,7 @@ export function InventoryHealthSummary({
                 : "No products in this view",
             emphasize: productMetrics.outOfStockProducts > 0,
             tone: "danger",
-            href: "/workspace/inventory?view=products&productFilter=outOfStock",
+            href: "/workspace/inventory?view=products&noOpening=1",
           },
           {
             label: "Ready to sell",

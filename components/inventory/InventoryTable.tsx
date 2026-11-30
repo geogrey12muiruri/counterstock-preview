@@ -12,6 +12,12 @@ import { InventoryHealthSummary } from "@/components/inventory/InventoryHealthSu
 import { InventoryProductsView } from "@/components/inventory/InventoryProductsView";
 import { InventoryLocationsView } from "@/components/inventory/InventoryLocationsView";
 import { InventoryStockOpPanel } from "@/components/inventory/InventoryStockOpPanel";
+import {
+  activeWarehouses,
+  defaultWarehouseForProductOp,
+  inventoryRowFromProduct,
+  productStockOpMode,
+} from "@/components/inventory/resolve-product-stock-op";
 import { BarcodeCameraScanner } from "@/components/scanning/BarcodeCameraScanner";
 import {
   pageCountFor,
@@ -25,7 +31,9 @@ import {
   FOCUS_RING,
 } from "@/lib/ui/app-shell-styles";
 import { cn } from "@/lib/utils";
+import { productListFiltersActive } from "@/lib/catalogue/product-list-filters";
 import type {
+  InventoryCategoryOption,
   InventoryLocationMetrics,
   InventoryProductMetrics,
   InventoryRow,
@@ -47,6 +55,7 @@ type InventoryTableProps = {
   page: number;
   pageSize: number;
   warehouses: InventoryWarehouseOption[];
+  categories: InventoryCategoryOption[];
   canWrite: boolean;
   locationMetrics: InventoryLocationMetrics;
   productMetrics: InventoryProductMetrics;
@@ -68,6 +77,7 @@ export function InventoryTable({
   page,
   pageSize,
   warehouses,
+  categories,
   canWrite,
   locationMetrics,
   productMetrics,
@@ -77,6 +87,7 @@ export function InventoryTable({
   const router = useRouter();
   const [opMode, setOpMode] = useState<InventoryStockOpMode | "idle">("idle");
   const [opTarget, setOpTarget] = useState<InventoryRow | null>(null);
+  const [opWarehouseEditable, setOpWarehouseEditable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(initialImportOpen);
@@ -84,15 +95,44 @@ export function InventoryTable({
   const [scanDraft, setScanDraft] = useState("");
   const [scanPending, setScanPending] = useState(false);
 
+  const writableWarehouses = activeWarehouses(warehouses);
+
   function clearFeedback() {
     setError(null);
     setMessage(null);
   }
 
-  function openOp(op: InventoryStockOpMode, row: InventoryRow) {
+  function openOp(
+    op: InventoryStockOpMode,
+    row: InventoryRow,
+    opts?: { warehouseEditable?: boolean },
+  ) {
     setOpTarget(row);
     setOpMode(op);
+    setOpWarehouseEditable(Boolean(opts?.warehouseEditable));
     clearFeedback();
+  }
+
+  function openProductOp(product: ProductInventorySummary) {
+    const warehouse = defaultWarehouseForProductOp(warehouses);
+    if (!warehouse) {
+      setError("No active warehouse available for stock changes.");
+      setMessage(null);
+      return;
+    }
+    const mode = productStockOpMode(product);
+    openOp(mode, inventoryRowFromProduct(product, warehouse, mode), {
+      warehouseEditable: writableWarehouses.length > 1,
+    });
+  }
+
+  function viewProductWarehouses(product: ProductInventorySummary) {
+    pushFilters({
+      view: "locations",
+      q: product.skuCode,
+      page: "1",
+      includeZero: "1",
+    });
   }
 
   async function identifyBarcode(raw: string) {
@@ -147,7 +187,7 @@ export function InventoryTable({
         includeZero: "1",
       });
       setMessage(
-        `Identified ${data.item.productName} (${data.item.skuCode}). Open Receive from Actions and confirm quantity.`,
+        `Identified ${data.item.productName} (${data.item.skuCode}). Use Receive on the row and confirm quantity.`,
       );
     } finally {
       setScanPending(false);
@@ -157,6 +197,7 @@ export function InventoryTable({
   function closeOp() {
     setOpMode("idle");
     setOpTarget(null);
+    setOpWarehouseEditable(false);
   }
 
   function pushFilters(next: Record<string, string | undefined>) {
@@ -167,8 +208,10 @@ export function InventoryTable({
       q: filters.q,
       includeZero: filters.includeZero ? "1" : undefined,
       lowStock: filters.lowStock ? "1" : undefined,
-      productFilter:
-        filters.productFilter !== "all" ? filters.productFilter : undefined,
+      categoryId: filters.categoryId,
+      belowReorder: filters.belowReorder ? "1" : undefined,
+      noOpening: filters.noOpening ? "1" : undefined,
+      noPrice: filters.noPrice ? "1" : undefined,
       page: String(page),
       pageSize: String(pageSize),
       ...next,
@@ -188,7 +231,13 @@ export function InventoryTable({
       page: "1",
       ...(next === "products"
         ? { lowStock: undefined, includeZero: undefined }
-        : { productFilter: undefined, includeZero: undefined }),
+        : {
+            categoryId: undefined,
+            belowReorder: undefined,
+            noOpening: undefined,
+            noPrice: undefined,
+            includeZero: undefined,
+          }),
     });
   }
 
@@ -212,7 +261,7 @@ export function InventoryTable({
     Boolean(filters.q) ||
     Boolean(filters.warehouseId) ||
     filters.lowStock ||
-    filters.productFilter !== "all" ||
+    productListFiltersActive(filters) ||
     (view === "locations" && !filters.includeZero);
 
   const opPanelKey =
@@ -225,7 +274,7 @@ export function InventoryTable({
       header={
         <PageHeader
           title="Inventory"
-          description={`What is on hand at ${warehouseLabel}. Use row actions to set opening, receive, or adjust.`}
+          description={`What is on hand at ${warehouseLabel}. Set opening or receive from the row.`}
           actions={
             canWrite ? (
               <button
@@ -295,14 +344,15 @@ export function InventoryTable({
           </div>
           <p className="text-xs text-muted-foreground">
             {view === "products"
-              ? "Open a product to manage stock by warehouse"
-              : "Set opening · Receive · Adjust from each row"}
+              ? "Set opening or receive from the product row"
+              : "Set opening or receive from each warehouse row"}
           </p>
         </div>
 
         <InventoryFilterBar
           view={view}
           warehouses={warehouses}
+          categories={categories}
           filters={filters}
           listSummary={listSummary}
           onPushFilters={pushFilters}
@@ -312,7 +362,10 @@ export function InventoryTable({
           <InventoryProductsView
             items={productItems}
             hasActiveFilters={hasActiveFilters}
-            productFilter={filters.productFilter}
+            canWrite={canWrite}
+            canOpenStockOp={writableWarehouses.length > 0}
+            onOpenStockOp={openProductOp}
+            onViewWarehouses={viewProductWarehouses}
           />
         ) : (
           <InventoryLocationsView
@@ -396,6 +449,8 @@ export function InventoryTable({
           key={opPanelKey}
           mode={opMode}
           target={opTarget}
+          warehouses={warehouses}
+          warehouseEditable={opWarehouseEditable}
           onClose={closeOp}
           onSuccess={(msg) => {
             setError(null);

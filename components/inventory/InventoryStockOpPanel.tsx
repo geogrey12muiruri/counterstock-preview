@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { FormSidePanel } from "@/components/shared/FormSidePanel";
 import {
@@ -18,11 +18,16 @@ import { formatQty } from "@/lib/ui/format";
 import type {
   InventoryRow,
   InventoryStockOpMode,
+  InventoryWarehouseOption,
 } from "@/components/inventory/inventory-types";
 
 type InventoryStockOpPanelProps = {
   mode: InventoryStockOpMode | "idle";
   target: InventoryRow | null;
+  /** Active warehouses for optional picker (product-originated ops). */
+  warehouses?: InventoryWarehouseOption[];
+  /** When true and multiple warehouses, show a warehouse select. */
+  warehouseEditable?: boolean;
   onClose: () => void;
   onSuccess: (message: string) => void;
   onError: (message: string) => void;
@@ -35,6 +40,8 @@ type InventoryStockOpPanelProps = {
 export function InventoryStockOpPanel({
   mode,
   target,
+  warehouses = [],
+  warehouseEditable = false,
   onClose,
   onSuccess,
   onError,
@@ -48,8 +55,25 @@ export function InventoryStockOpPanel({
   const [pending, setPending] = useState(false);
   const [adjustConfirmOpen, setAdjustConfirmOpen] = useState(false);
   const [confirmFailure, setConfirmFailure] = useState<string | null>(null);
+  const [warehouseId, setWarehouseId] = useState(target?.warehouseId ?? "");
 
   const open = mode !== "idle" && target !== null;
+  const activeWarehouses = warehouses.filter((w) => w.status === "active");
+  const showWarehouseSelect =
+    warehouseEditable && activeWarehouses.length > 1 && mode !== "adjust";
+
+  const selectedWarehouse =
+    activeWarehouses.find((w) => w.id === warehouseId) ??
+    activeWarehouses.find((w) => w.id === target?.warehouseId) ??
+    null;
+  const warehouseName =
+    selectedWarehouse?.name ?? target?.warehouseName ?? "Warehouse";
+  const effectiveWarehouseId =
+    selectedWarehouse?.id ?? target?.warehouseId ?? "";
+
+  useEffect(() => {
+    if (target?.warehouseId) setWarehouseId(target.warehouseId);
+  }, [target?.warehouseId]);
 
   function resetForm() {
     setQty("");
@@ -67,14 +91,14 @@ export function InventoryStockOpPanel({
   }
 
   async function runMutation(fromAdjustConfirm: boolean) {
-    if (!target || mode === "idle") return;
+    if (!target || mode === "idle" || !effectiveWarehouseId) return;
     setPending(true);
     setConfirmFailure(null);
 
     try {
       let url = "";
       let body: Record<string, unknown> = {
-        warehouseId: target.warehouseId,
+        warehouseId: effectiveWarehouseId,
         skuId: target.skuId,
         notes: notes.trim() || undefined,
       };
@@ -114,8 +138,15 @@ export function InventoryStockOpPanel({
         return;
       }
       setAdjustConfirmOpen(false);
+      const qtyLabel = formatQty(Number(qty));
       resetForm();
-      onSuccess("Stock updated.");
+      onSuccess(
+        mode === "opening"
+          ? `Opening stock set (${qtyLabel}). Available should now show on the list.`
+          : mode === "receive"
+            ? `Received ${qtyLabel}. Available updated.`
+            : "Stock adjusted. Available updated.",
+      );
       onClose();
       router.refresh();
     } catch {
@@ -151,8 +182,8 @@ export function InventoryStockOpPanel({
   const adjustConfirmDescription =
     target && mode === "adjust"
       ? previewAfter != null && Number.isFinite(previewAfter)
-        ? `At ${target.warehouseName}, SKU ${target.skuCode} on hand will change from ${formatQty(target.quantityOnHand)} to ${formatQty(previewAfter)}.`
-        : `At ${target.warehouseName}, SKU ${target.skuCode} on hand will be updated.`
+        ? `At ${warehouseName}, SKU ${target.skuCode} on hand will change from ${formatQty(target.quantityOnHand)} to ${formatQty(previewAfter)}.`
+        : `At ${warehouseName}, SKU ${target.skuCode} on hand will be updated.`
       : "";
 
   return (
@@ -169,10 +200,10 @@ export function InventoryStockOpPanel({
         description={
           target
             ? mode === "opening"
-              ? `Establishes the initial on-hand quantity for ${target.productName} (${target.skuCode}) at ${target.warehouseName}.`
+              ? `Establishes the initial on-hand quantity for ${target.productName} (${target.skuCode})${showWarehouseSelect ? "." : ` at ${warehouseName}.`}`
               : mode === "receive"
-                ? `Increases on-hand for ${target.productName} (${target.skuCode}) at ${target.warehouseName}. Opening must already exist.`
-                : `Changes on-hand for ${target.productName} (${target.skuCode}) at ${target.warehouseName}.`
+                ? `Increases on-hand for ${target.productName} (${target.skuCode})${showWarehouseSelect ? ". Opening must already exist at the warehouse you choose." : ` at ${warehouseName}. Opening must already exist.`}`
+                : `Changes on-hand for ${target.productName} (${target.skuCode}) at ${warehouseName}.`
             : undefined
         }
         onClose={handleClose}
@@ -191,7 +222,7 @@ export function InventoryStockOpPanel({
               type="submit"
               form="inventory-op-form"
               className={BTN_PRIMARY}
-              disabled={pending}
+              disabled={pending || !effectiveWarehouseId}
             >
               {pending ? "Saving…" : "Confirm"}
             </button>
@@ -199,6 +230,28 @@ export function InventoryStockOpPanel({
         }
       >
         <form id="inventory-op-form" className="space-y-4" onSubmit={submitOp}>
+          {showWarehouseSelect ? (
+            <div className="space-y-1">
+              <label className={FIELD_LABEL} htmlFor="inv-op-warehouse">
+                Warehouse
+              </label>
+              <select
+                id="inv-op-warehouse"
+                className={FIELD_INPUT}
+                value={effectiveWarehouseId}
+                onChange={(e) => setWarehouseId(e.target.value)}
+                disabled={pending}
+                required
+              >
+                {activeWarehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
           {mode === "adjust" ? (
             <div className="space-y-1.5">
               <span className={FIELD_LABEL}>How to adjust</span>
@@ -245,9 +298,7 @@ export function InventoryStockOpPanel({
               disabled={pending}
             />
             <p className="text-xs text-muted-foreground">
-              {target?.unitLabel
-                ? `Unit: ${target.unitLabel}`
-                : null}
+              {target?.unitLabel ? `Unit: ${target.unitLabel}` : null}
               {target?.quantityMode === "measured"
                 ? `${target?.unitLabel ? " · " : ""}Fractional quantities allowed (max 4 decimal places).`
                 : target?.quantityMode === "discrete"
